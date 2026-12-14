@@ -20,6 +20,10 @@
 # combine-and-deploy runs whenever build-release succeeded, regardless of
 # whether build-dev succeeded or failed. This lets dev-side Sphinx errors
 # (e.g. a half-authored new page) not block release deploys.
+#
+# publish-archive puts the deployed site on the "site" release as
+# pvxs-docs-site.tar.gz, with its SHA-256 checksum, for web servers that
+# install it themselves.
 
 name: Deploy Documentation
 
@@ -211,6 +215,22 @@ jobs:
       - name: Ensure .nojekyll at site root
         run: touch _site/.nojekyll
 
+      - name: Package the site
+        run: |
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
+              --exclude=.doctrees --exclude=.buildinfo -C _site -czf pvxs-docs-site.tar.gz .
+          sha256sum pvxs-docs-site.tar.gz > pvxs-docs-site.tar.gz.sha256
+
+      - name: Upload the site archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: site-archive
+          path: |
+            pvxs-docs-site.tar.gz
+            pvxs-docs-site.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:
@@ -219,3 +239,41 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+  publish-archive:
+    needs: combine-and-deploy
+    if: always() && needs.combine-and-deploy.result == 'success' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: site
+    steps:
+      - name: Download the site archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: site-archive
+
+      - name: Publish the archive on the site release
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --latest=false \
+              --title "Documentation website" --notes "The first build is being uploaded."
+          fi
+          # The archive is replaced before its checksum, so a new checksum means the archive is ready.
+          gh release upload "$TAG" pvxs-docs-site.tar.gz --clobber
+          gh release upload "$TAG" pvxs-docs-site.tar.gz.sha256 --clobber
+          gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          cat > notes.md <<EOF
+          The documentation website, rebuilt on every push to \`main\`. Extract
+          \`pvxs-docs-site.tar.gz\` into an empty directory to get the site, with
+          \`index.html\` at the top. \`pvxs-docs-site.tar.gz.sha256\` holds its SHA-256
+          checksum.
+
+          Built $(date -u '+%Y-%m-%d %H:%M:%S UTC') from \`$GITHUB_SHA\` by
+          $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID.
+          EOF
+          gh release edit "$TAG" --notes-file notes.md
