@@ -60,11 +60,6 @@ PVACMS Usage
                                                  server by default. Can be overridden in each CCR
             --preload-cert <cert_file> ...       A list of certificate files you want to pre-load on startup
             --status-validity-mins               Set Status Validity Time in Minutes
-            --cluster-mode                       Enable cluster mode for multi-node replication
-            --cluster-pv-prefix <prefix>         Prefix for cluster PV names. Default `CERT:CLUSTER`
-            --cluster-discovery-timeout <secs>   Seconds to wait for cluster discovery. Default 10
-            --cluster-bidi-timeout <secs>        Seconds to wait for bidirectional connectivity check during join. Default 5
-            --cluster-skip-peer-identity-check   Skip TLS peer identity verification for cluster sync
       (-v | --verbose)                           Verbose mode
 
     admin options:
@@ -179,18 +174,6 @@ These environment variables configure PVACMS. A command line option overrides th
    * - ``EPICS_PVACMS_CERTS_REQUIRE_SUBSCRIPTION``
      - ``yes``, ``no``, or ``default`` (default)
      - ``yes`` puts the status monitoring extension in every certificate and ``no`` in none, whatever the request asks. ``default`` lets each request decide.
-   * - ``EPICS_PVACMS_CLUSTER_BIDI_TIMEOUT``
-     - <seconds>
-     - Seconds to wait for the two-way connectivity check when joining a cluster. Default ``5``.
-   * - ``EPICS_PVACMS_CLUSTER_DISCOVERY_TIMEOUT``
-     - <seconds>
-     - Seconds to wait for cluster discovery before running alone. Default ``10``.
-   * - ``EPICS_PVACMS_CLUSTER_NAME_SERVERS``
-     - <space-separated list>
-     - Name servers the cluster client searches, in cluster mode only.
-   * - ``EPICS_PVACMS_CLUSTER_PV_PREFIX``
-     - <prefix>
-     - Prefix of the cluster PV names. Default ``CERT:CLUSTER``.
    * - ``EPICS_PVACMS_DB``
      - <path to database file>
      - The certificate database. Default ``${XDG_DATA_HOME}/pva/1.5/certs.db``.
@@ -233,9 +216,7 @@ PVACMS Authorization
 PVACMS writes a default access security file the first time it starts. It
 names the certificate authority ``CMS_AUTH``, puts one user, ``admin``, in the
 ``CMS_ADMIN`` group, and grants that group ``WRITE`` access to the certificate
-status PVs when it presents an X.509 certificate from that authority. It also
-defines the ``CMS_CLUSTER`` group, holding PVACMS's own name, and a ``CLUSTER``
-access group that admits it over TLS only; see :ref:`pvacms_clustering`.
+status PVs when it presents an X.509 certificate from that authority.
 
 .. code-block:: text
 
@@ -243,29 +224,12 @@ access group that admits it over TLS only; see :ref:`pvacms_clustering`.
 
     UAG(CMS_ADMIN) {admin}
 
-    UAG(CMS_CLUSTER) {"PVACMS Service"}
-
     ASG(DEFAULT) {
         RULE(0,READ)
         RULE(1,WRITE) {
             UAG(CMS_ADMIN)
             METHOD("x509")
             AUTHORITY(CMS_AUTH)
-        }
-    }
-
-    ASG(CLUSTER) {
-        RULE(0,READ) {
-            UAG(CMS_CLUSTER)
-            METHOD("x509")
-            AUTHORITY(CMS_AUTH)
-            PROTOCOL(TLS)
-        }
-        RULE(1,WRITE) {
-            UAG(CMS_CLUSTER)
-            METHOD("x509")
-            AUTHORITY(CMS_AUTH)
-            PROTOCOL(TLS)
         }
     }
 
@@ -290,9 +254,6 @@ equivalent YAML form:
       - name: CMS_ADMIN
         users:
           - admin
-      - name: CMS_CLUSTER
-        users:
-          - "PVACMS Service"
 
     # Access security group definitions
     asgs:
@@ -308,28 +269,6 @@ equivalent YAML form:
               - x509
             authorities:
               - CMS_AUTH
-      - name: CLUSTER
-        rules:
-          - level: 0
-            access: READ
-            uags:
-              - CMS_CLUSTER
-            methods:
-              - x509
-            authorities:
-              - CMS_AUTH
-            protocols:
-              - TLS
-          - level: 1
-            access: WRITE
-            uags:
-              - CMS_CLUSTER
-            methods:
-              - x509
-            authorities:
-              - CMS_AUTH
-            protocols:
-              - TLS
 
 On the start that creates the certificate authority, PVACMS also creates a
 client certificate with the common name ``admin``, issued by that authority, and
@@ -507,92 +446,6 @@ single command.
    matches the common name the caller authenticated with over TLS, so revoking
    it requires a different administrator. The refusal reads
    ``REVOKED Admin Self-Revoke not permitted on <certificate> by <credentials>``.
-
-.. _pvacms_clustering:
-
-PVACMS Clustering
------------------
-
-Several PVACMS instances can serve one certificate authority together, each
-holding a full copy of the certificate database. Clustering is off by default
-and is turned on with ``--cluster-mode``. Every member uses the same certificate
-authority keychain.
-
-Without ``--cluster-mode`` a PVACMS runs alone and serves no cluster PVs. With
-it, a PVACMS searches for an existing cluster for
-``--cluster-discovery-timeout`` seconds and joins it, or runs as a cluster of
-one. The start that creates the certificate authority does not search.
-
-The cluster uses these PVs, under a prefix set by ``--cluster-pv-prefix``,
-``CERT:CLUSTER`` by default:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 45 55
-
-   * - PV
-     - Purpose
-   * - ``CERT:CLUSTER:CTRL:<issuer_id>``
-     - The membership list, monitored by every member.
-   * - ``CERT:CLUSTER:CTRL:<issuer_id>:<node_id>``
-     - Join requests from the node with that identifier.
-   * - ``CERT:CLUSTER:SYNC:<issuer_id>:<node_id>``
-     - That node's certificate records, published as signed snapshots. It also
-       answers ``forward``, ``cancel-forward`` and ``resync`` requests.
-
-A node's identifier is the subject key identifier of its own PVACMS
-certificate. Each node subscribes to every other node's sync PV and applies what
-it receives to its own database. A snapshot is signed with the certificate
-authority's key and is refused if the signature does not verify or if the
-sending node's identity does not match. A joiner must pass the access security
-check on the ``CLUSTER`` group (see :ref:`pvacms`), must not be revoked, and
-must be reachable from the node it asks: that node opens a test subscription to
-the joiner's sync PV and refuses the join if it does not connect within
-``--cluster-bidi-timeout`` seconds. When a peer disconnects, a node drops its
-subscriptions and joins again.
-
-Nodes that cannot reach each other directly can still share records through a
-node that reaches both, which forwards one peer's records to the other. Through
-a PVA gateway a node sees the gateway's credentials instead of its peer's;
-``--cluster-skip-peer-identity-check`` accepts sync records and forwarding
-requests without a verified TLS identity, while every snapshot signature is
-still checked.
-
-Time-based transitions such as ``VALID`` to ``EXPIRED`` are not sent between
-nodes: each node reaches them from its own copy of the dates. Status changes an
-operator or a request makes are sent.
-
-The PVACMS start-up banner reports the node's ``Cluster Node ID``, its sync and
-control PV names, and ``Cluster Status``.
-
-.. list-table::
-   :header-rows: 1
-   :widths: 35 35 30
-
-   * - Option
-     - Environment variable
-     - Default
-   * - ``--cluster-mode``
-     - none
-     - off
-   * - ``--cluster-pv-prefix``
-     - ``EPICS_PVACMS_CLUSTER_PV_PREFIX``
-     - ``CERT:CLUSTER``
-   * - ``--cluster-discovery-timeout``
-     - ``EPICS_PVACMS_CLUSTER_DISCOVERY_TIMEOUT``
-     - ``10``
-   * - ``--cluster-bidi-timeout``
-     - ``EPICS_PVACMS_CLUSTER_BIDI_TIMEOUT``
-     - ``5``
-   * - ``--cluster-skip-peer-identity-check``
-     - none
-     - off
-   * - none
-     - ``EPICS_PVACMS_CLUSTER_NAME_SERVERS``
-     - none; name servers the cluster client searches
-
-The protocol, its signing and ordering rules, and its load are described in
-``src/pvacms/CLUSTER.md`` in the pvxs-cms repository.
 
 .. _pvacms_sqlite_hardening:
 

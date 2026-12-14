@@ -71,9 +71,8 @@ Monitoring and logs
 -------------------
 
 For application-level health, expose explicit process variables from your
-own service. PVACMS publishes certificate status, the certificate listing and
-its views, and its start-up banner reports the cluster state; it has no
-separate health or metrics process variables.
+own service. PVACMS publishes certificate status and the certificate listing
+and its views; it has no separate health or metrics process variables.
 
 For protocol and TLS debugging, enable the narrowest useful log category:
 
