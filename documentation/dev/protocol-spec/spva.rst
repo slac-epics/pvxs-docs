@@ -197,7 +197,7 @@ It does not cover:
 - The pvxs C++ API or pvxs-cms C++ API (see
   :doc:`/programmers-ref/index`).
 - Operational concerns: deployment of the Certificate Management
-  Service, cluster setup, certificate-store management. These are
+  Service and certificate-store management. These are
   :doc:`/user-manual/pvacms`.
 - Site-specific PKI policy (root CA selection, intermediate-CA
   hierarchy, naming conventions). SPVA constrains the certificate
@@ -956,9 +956,6 @@ following fields:
         string      ocsp_revocation_date
         u8[]        ocsp_response        # raw OCSP response (RFC 6960);
                                          #  empty if not provided
-        string      pvacms_node_id       # Certificate Management Service
-                                         #  cluster member that produced
-                                         #  this update
 
 The cert-status state values (the contents of ``value.choices``)
 are normative and exactly: ``UNKNOWN``, ``VALID``, ``PENDING``,
@@ -1473,8 +1470,8 @@ all participating endpoints.
    |                                     |          | ancillary fields (database     |
    |                                     |          | connectivity, signing-key      |
    |                                     |          | validity, uptime, current      |
-   |                                     |          | issued-cert count, cluster     |
-   |                                     |          | member count, last self-check  |
+   |                                     |          | issued-cert count, last        |
+   |                                     |          | self-check                     |
    |                                     |          | timestamp).                    |
    +-------------------------------------+----------+--------------------------------+
    | ``<prefix>:METRICS``                | GET /    | Service metrics (NTScalar:     |

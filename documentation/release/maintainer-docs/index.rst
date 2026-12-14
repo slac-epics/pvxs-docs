@@ -11,7 +11,7 @@ generated symbol documentation with hand-authored orientation material.
 
    Coverage is still expanding. Until follow-up API-reference content
    lands, see the per-repo design notes — for example,
-   ``pvxs/DESIGN-PVACMS-CLUSTER.md`` and ``phoebus/core/pva/TLS.md``.
+   ``phoebus/core/pva/TLS.md``.
 
 .. toctree::
    :maxdepth: 2

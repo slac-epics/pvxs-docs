@@ -114,7 +114,7 @@ Inputs that are numeric only
 
 PVACMS also has several timeout and maintenance settings that are numeric
 seconds, days, request counts, or rates. For example,
-``--cluster-discovery-timeout``, ``--monitor-interval-min``,
+``--monitor-interval-min``,
 ``--monitor-interval-max``, ``--backup-interval``, and
 ``EPICS_PVACMS_BACKUP_INTERVAL`` are not parsed as flexible duration
 strings. Use the unit named by the option or environment-variable

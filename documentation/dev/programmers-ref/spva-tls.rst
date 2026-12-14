@@ -373,7 +373,6 @@ In the certificate manager and its tools:
 - ``pvxs.certs``               - PVACMS itself
 - ``pvxs.certs.cms``           - issuing and signing
 - ``pvxs.certs.cfg``           - PVACMS configuration
-- ``pvxs.certs.cluster``       - cluster discovery and synchronisation
 - ``pvxs.certs.file``          - reading and writing keychain files
 - ``pvxs.p12``                 - PKCS#12 handling
 - ``pvxs.certs.date``          - certificate date handling

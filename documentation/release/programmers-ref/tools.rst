@@ -134,8 +134,8 @@ write:
        }
    }
 
-See :doc:`/user-manual/pvacms` for the full set of ``pvacms`` options,
-clustering configuration, and production ACF examples.
+See :doc:`/user-manual/pvacms` for the full set of ``pvacms`` options
+and production ACF examples.
 
 Step 2 — Obtain certificates for your processes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

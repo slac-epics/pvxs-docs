@@ -75,7 +75,7 @@ Common files created on first start are:
    * - ``$XDG_DATA_HOME/pva/1.4/certs.db``
      - Certificate database.
 
-See :doc:`pvacms` for full PVACMS configuration, clustering, backup,
+See :doc:`pvacms` for full PVACMS configuration, backup,
 health, and audit options.
 
 Create certificates
