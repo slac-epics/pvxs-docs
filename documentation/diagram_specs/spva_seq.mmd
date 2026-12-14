@@ -29,8 +29,8 @@ sequenceDiagram
         Agent-->>Peer: SEARCH (protocol=["tcp", "tls"]) with retry
         alt No Cert OR Cert REVOKED/EXPIRED
             Note over Agent: TLS Context: DegradedMode
-        else Cert PENDING/PENDING_APPROVAL/SCHEDULED_OFFLINE
-            Note over Agent: TLS Context: TcpOnly
+        else Cert PENDING/PENDING_APPROVAL
+            Note over Agent: TLS Context: Init (awaiting VALID)
             Agent-->>PVACMS: Monitor Certificate Status
         else Cert VALID AND Monitoring Required
             Agent-->>PVACMS: Monitor Certificate Status
@@ -44,8 +44,8 @@ sequenceDiagram
     Note over Peer: Check if EPICS Server is Viable
     alt No Cert OR Cert REVOKED/EXPIRED
         Note over Peer: TLS Context: DegradedMode
-    else Cert PENDING/PENDING_APPROVAL/SCHEDULED_OFFLINE
-        Note over Peer: TLS Context: TcpOnly
+    else Cert PENDING/PENDING_APPROVAL
+        Note over Peer: TLS Context: Init (awaiting VALID)
         Peer-->>PVACMS: Monitor Certificate Status
     else Cert VALID AND Monitoring Required
         Peer-->>PVACMS: Monitor Certificate Status
@@ -60,9 +60,6 @@ sequenceDiagram
             alt Status GOOD
                 PVACMS-->>Agent: Certificate Status(GOOD)
                 Note over Agent: TLS Context: TlsReady
-            else Status SUSPENDED (SCHEDULED_OFFLINE/PENDING_RENEWAL)
-                PVACMS-->>Agent: Certificate Status(SUSPENDED)
-                Note over Agent: TLS Context: TcpOnly (hold — awaiting recovery)
             else Status BAD or STALE
                 PVACMS-->>Agent: Certificate Status(BAD/STALE)
                 Note over Agent: TLS Context: DegradedMode
@@ -73,9 +70,6 @@ sequenceDiagram
             alt Status GOOD
                 PVACMS-->>Peer: Certificate Status(GOOD)
                 Note over Peer: TLS Context: TlsReady
-            else Status SUSPENDED (SCHEDULED_OFFLINE/PENDING_RENEWAL)
-                PVACMS-->>Peer: Certificate Status(SUSPENDED)
-                Note over Peer: TLS Context: TcpOnly (hold — awaiting recovery)
             else Status BAD or STALE
                 PVACMS-->>Peer: Certificate Status(BAD/STALE)
                 Note over Peer: TLS Context: DegradedMode
@@ -86,9 +80,6 @@ sequenceDiagram
             alt Peer Status GOOD
                 PVACMS-->>Agent: peer_certificate(GOOD)
                 Note over Agent: Peer Certificate Status: GOOD
-            else Peer Status SUSPENDED
-                PVACMS-->>Agent: peer_certificate(SUSPENDED)
-                Note over Agent: Peer Certificate Status: SUSPENDED (hold)
             else Peer Status BAD/STALE
                 PVACMS-->>Agent: peer_certificate(BAD/STALE)
                 Note over Agent: Peer Certificate Status: BAD — connection torn down
@@ -99,9 +90,6 @@ sequenceDiagram
             alt Peer Status GOOD
                 PVACMS-->>Peer: peer_certificate(GOOD)
                 Note over Peer: Peer Certificate Status: GOOD
-            else Peer Status SUSPENDED
-                PVACMS-->>Peer: peer_certificate(SUSPENDED)
-                Note over Peer: Peer Certificate Status: SUSPENDED (hold)
             else Peer Status BAD/STALE
                 PVACMS-->>Peer: peer_certificate(BAD/STALE)
                 Note over Peer: Peer Certificate Status: BAD — connection torn down
@@ -111,7 +99,7 @@ sequenceDiagram
 
         Note over Agent,Peer: SEARCH Response
         %% Server Response determination Phase
-        alt Server TLS Context: DegradedMode OR TcpOnly
+        alt Server TLS Context: DegradedMode
             Peer-->>Agent: SEARCH_RESPONSE (protocol="tcp", address)
             Agent->>Peer: TCP Connection initiated to `address`
         else Server TLS Context: TlsReady
@@ -159,7 +147,7 @@ sequenceDiagram
                 Agent-->>PVACMS: Monitor server_certificate Status
             end
 
-            alt Client TLS Context: DegradedMode OR TcpOnly
+            alt Client TLS Context: DegradedMode
                 Note over Agent: Client sends no client certificate (server-only TLS or TCP)
             else Client TLS Context: TcpReady or TlsReady
                 Agent->>Peer: TLS_HANDSHAKE(client_certificate)
@@ -188,7 +176,7 @@ sequenceDiagram
                 alt Peer Certificate Status: GOOD
                     Agent-->>Peer: CONNECTION_VALIDATION Response (x509)
                     Peer-->>Agent: CONNECTION_VALIDATED
-                else Peer Certificate Status: UNKNOWN or SUSPENDED
+                else Peer Certificate Status: UNKNOWN
                     Note over Agent: Wait for status update before validating
                 end
             end

@@ -2,28 +2,23 @@
 #
 # build-docs.sh — Build PVXS HTML documentation from RST sources
 #
-# Mirrors the root Makefile. Generates Mermaid diagrams (per-variant
-# _images/), runs Doxygen against sibling epics-base / pvxs / pvxs-cms,
-# converts SVGs, then runs Sphinx to compile the variant subtree into HTML.
+# Mirrors the root Makefile. Generates Mermaid diagrams into
+# documentation/_images/, runs Doxygen against sibling epics-base / pvxs /
+# pvxs-cms, converts SVGs, then runs Sphinx to compile documentation/ into HTML.
 # The Doxygen step produces XML consumed by Breathe directives in authored
 # RST pages plus a tag file (pvxs-docs.tag) published at the site root.
 #
 # Default output directory: ../pvxs-pages  (sibling of this repository).
-# Per-variant builds write into ../pvxs-pages/release/ and ../pvxs-pages/dev/.
 #
 # Prerequisites (install once):
 #   brew install inkscape doxygen
 #   pip install sphinx breathe furo sphinx-reredirects
 #   npm install -g @mermaid-js/mermaid-cli   # OR: npx fetches it on the fly
-#   sibling clones at ../epics-base, ../pvxs (branch main), ../pvxs-cms (branch main)
+#   sibling clones at ../epics-base (branch 7.0-secure-pvaccess), ../pvxs (branch main),
+#   ../pvxs-cms (branch main)
 #
-# Usage (preferred):
-#   ./build-docs.sh release        # build release variant into ../pvxs-pages/release/
-#   ./build-docs.sh dev            # build dev     variant into ../pvxs-pages/dev/
-#   ./build-docs.sh all            # build BOTH variants + root meta-refresh stub
-#
-# Usage (legacy, single-variant — equivalent to `release`):
-#   ./build-docs.sh                # implicit `all`
+# Usage:
+#   ./build-docs.sh                # full build
 #   ./build-docs.sh --no-mermaid   # skip mermaid regeneration
 #   ./build-docs.sh --no-doxygen   # skip Doxygen extraction
 #   ./build-docs.sh --no-inkscape  # skip inkscape SVG conversion
@@ -47,7 +42,6 @@ DO_MERMAID=true
 DO_DOXYGEN=true
 DO_INKSCAPE=true
 DO_CLEAN=false
-VARIANT_CMD="all"
 
 # ---------------------------------------------------------------------------
 # Argument parsing
@@ -55,17 +49,13 @@ VARIANT_CMD="all"
 
 for arg in "$@"; do
     case "${arg}" in
-        release|dev|all) VARIANT_CMD="${arg}" ;;
         --no-mermaid)  DO_MERMAID=false ;;
         --no-doxygen)  DO_DOXYGEN=false ;;
         --no-inkscape) DO_INKSCAPE=false ;;
         --clean)       DO_CLEAN=true ;;
         -h|--help)
-            echo "Usage: $0 [release|dev|all] [--no-mermaid] [--no-doxygen] [--no-inkscape] [--clean]"
+            echo "Usage: $0 [--no-mermaid] [--no-doxygen] [--no-inkscape] [--clean]"
             echo ""
-            echo "  release        Build release variant only (sourced from documentation/release/)"
-            echo "  dev            Build dev     variant only (sourced from documentation/dev/)"
-            echo "  all            Build BOTH variants + root meta-refresh stub (default)"
             echo "  --no-mermaid   Skip Mermaid diagram generation (reuse existing PNGs)"
             echo "  --no-doxygen   Skip Doxygen extraction (reuse existing xml/)"
             echo "  --no-inkscape  Skip Inkscape SVG conversion"
@@ -106,7 +96,7 @@ if ${DO_CLEAN}; then
     rm -rf "${DOC_DIR}/_build"
     rm -rf "${DOC_DIR}/_image"
     rm -rf "${DOC_DIR}/xml"
-    rm -rf "${DOC_DIR}/release/_images" "${DOC_DIR}/dev/_images"
+    rm -rf "${DOC_DIR}/_images"
     rm -f "${DOC_DIR}/pvxs-docs.tag" "${DOC_DIR}/pvxs-docs-epics-base.tag" "${DOC_DIR}/pvxs-docs-pvxs.tag" "${DOC_DIR}/pvxs-docs-pvxs-cms.tag"
 fi
 
@@ -116,7 +106,7 @@ fi
 
 if ${DO_MERMAID}; then
     if [ -d "${DIAGRAM_SPECS_DIR}" ] && ls "${DIAGRAM_SPECS_DIR}"/*.mmd &>/dev/null; then
-        info "Generating Mermaid diagrams (per-variant _images/)"
+        info "Generating Mermaid diagrams into _images/"
 
         MMDC_CMD=""
         if require_cmd mmdc; then
@@ -133,27 +123,12 @@ if ${DO_MERMAID}; then
 PCFG
         trap 'rm -f "${PUPPETEER_CFG}"' EXIT
 
-        mkdir -p "${DOC_DIR}/release/_images" "${DOC_DIR}/dev/_images"
+        mkdir -p "${DOC_DIR}/_images"
 
         for mmd_file in "${DIAGRAM_SPECS_DIR}"/*.mmd; do
             base_name="$(basename "${mmd_file}" .mmd)"
-            release_png="${DOC_DIR}/release/_images/${base_name}.png"
-            dev_png="${DOC_DIR}/dev/_images/${base_name}.png"
-            # Per-variant source: diagram_specs/<variant>/<name>.mmd overrides the
-            # shared diagram_specs/<name>.mmd. Render the release PNG from the resolved
-            # release source. For dev: render a dev override if present, else cp the
-            # release PNG (render-once-then-cp keeps non-overridden diagrams identical).
-            release_src="${DIAGRAM_SPECS_DIR}/release/${base_name}.mmd"
-            [ -f "${release_src}" ] || release_src="${mmd_file}"
-            dev_src="${DIAGRAM_SPECS_DIR}/dev/${base_name}.mmd"
-            info "  ${release_src} → release/_images/${base_name}.png"
-            ${MMDC_CMD} -i "${release_src}" -o "${release_png}" -s 2 -p "${PUPPETEER_CFG}"
-            if [ -f "${dev_src}" ]; then
-                info "  ${dev_src} → dev/_images/${base_name}.png"
-                ${MMDC_CMD} -i "${dev_src}" -o "${dev_png}" -s 2 -p "${PUPPETEER_CFG}"
-            else
-                cp "${release_png}" "${dev_png}"
-            fi
+            info "  ${mmd_file} → _images/${base_name}.png"
+            ${MMDC_CMD} -i "${mmd_file}" -o "${DOC_DIR}/_images/${base_name}.png" -s 2 -p "${PUPPETEER_CFG}"
         done
     else
         info "No Mermaid diagram specs found — skipping"
@@ -172,6 +147,8 @@ if ${DO_DOXYGEN}; then
             info "Running Doxygen (cross-repo C++ API extraction)"
 
             mkdir -p "${DOC_DIR}/xml"
+            # Doxygen 1.18 overflows the default 8 MB stack on pvxs-cms.
+            ulimit -s unlimited 2>/dev/null || ulimit -s 65520 2>/dev/null || true
 
             info "  epics-base (../epics-base)"
             (cd "${DOC_DIR}" && cat Doxyfile Doxyfile-epics-base.local | doxygen -)
@@ -222,78 +199,32 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 4 — Build HTML with Sphinx (per variant)
+# Step 4 — Build HTML with Sphinx
 # ---------------------------------------------------------------------------
 
 if ! "${PYTHON}" -c "import sphinx" 2>/dev/null; then
-    error "Sphinx not found.  Install with:  pip install sphinx breathe"
+    error "Sphinx not found.  Install with:  pip install sphinx breathe furo sphinx-reredirects"
     exit 1
 fi
 
-build_variant() {
-    local variant="$1"
-    local source_dir="${DOC_DIR}/${variant}"
-    local variant_out="${OUTPUT_DIR}/${variant}"
+info "Building HTML: ${DOC_DIR} → ${OUTPUT_DIR}"
+mkdir -p "${OUTPUT_DIR}"
 
-    info "Building ${variant} variant"
-    info "  Source:  ${source_dir}"
-    info "  Output:  ${variant_out}"
+"${PYTHON}" -m sphinx -c "${DOC_DIR}" -j 1 -b html -E "${DOC_DIR}" "${OUTPUT_DIR}"
 
-    mkdir -p "${variant_out}"
-
-    DOCS_VARIANT="${variant}" "${PYTHON}" -m sphinx \
-        -c "${DOC_DIR}" \
-        -j 1 \
-        -b html \
-        -E \
-        "${source_dir}" \
-        "${variant_out}"
-
-    for f in pvalink-schema-0.json qsrv2-schema-0.json; do
-        if [ -f "${DOC_DIR}/${f}" ]; then
-            cp "${DOC_DIR}/${f}" "${variant_out}/"
-        fi
-    done
-
-    if [ -f "${DOC_DIR}/pvxs-docs.tag" ]; then
-        cp "${DOC_DIR}/pvxs-docs.tag" "${variant_out}/pvxs-docs.tag"
+for f in pvalink-schema-0.json qsrv2-schema-0.json; do
+    if [ -f "${DOC_DIR}/${f}" ]; then
+        cp "${DOC_DIR}/${f}" "${OUTPUT_DIR}/"
     fi
+done
 
-    touch "${variant_out}/.nojekyll"
-}
+if [ -f "${DOC_DIR}/pvxs-docs.tag" ]; then
+    cp "${DOC_DIR}/pvxs-docs.tag" "${OUTPUT_DIR}/pvxs-docs.tag"
+fi
 
-case "${VARIANT_CMD}" in
-    release)
-        build_variant release
-        ;;
-    dev)
-        build_variant dev
-        ;;
-    all)
-        build_variant release
-        build_variant dev
-        info "Writing combined root meta-refresh stub"
-        mkdir -p "${OUTPUT_DIR}"
-        printf '<!DOCTYPE html><meta http-equiv="refresh" content="0; url=release/">\n' \
-            > "${OUTPUT_DIR}/index.html"
-        if [ -f "${OUTPUT_DIR}/release/pvxs-docs.tag" ]; then
-            cp "${OUTPUT_DIR}/release/pvxs-docs.tag" "${OUTPUT_DIR}/pvxs-docs.tag"
-        fi
-        touch "${OUTPUT_DIR}/.nojekyll"
-        ;;
-esac
+touch "${OUTPUT_DIR}/.nojekyll"
 
-info "Documentation built successfully!"
-case "${VARIANT_CMD}" in
-    all)
-        info "  ${OUTPUT_DIR}/index.html       (meta-refresh → release/)"
-        info "  ${OUTPUT_DIR}/release/index.html"
-        info "  ${OUTPUT_DIR}/dev/index.html"
-        ;;
-    *)
-        info "  ${OUTPUT_DIR}/${VARIANT_CMD}/index.html"
-        ;;
-esac
+info "Documentation built successfully: ${OUTPUT_DIR}/index.html"
 echo ""
 echo "Serve locally with:"
 echo "  ${PYTHON} -m http.server --directory \"${OUTPUT_DIR}\" 8000"

@@ -18,25 +18,11 @@
 
 import json
 import os
+import re
 import sys
 import time
 
-# -- Variant selection ------------------------------------------------------
-#
-# DOCS_VARIANT is set by the Makefile / build-docs.sh / CI to either
-# "release" or "dev". The variant determines the version string and the
-# html_context flag that the sidebar dropdown reads. Invalid values fall
-# back to "release" with a warning.
-_VALID_VARIANTS = ("release", "dev")
-docs_variant = os.environ.get("DOCS_VARIANT", "release")
-if docs_variant not in _VALID_VARIANTS:
-    print(
-        "WARNING: DOCS_VARIANT={!r} is not one of {}; falling back to 'release'".format(
-            docs_variant, _VALID_VARIANTS
-        ),
-        file=sys.stderr,
-    )
-    docs_variant = "release"
+_here = os.path.dirname(os.path.abspath(__file__))
 
 rst_prolog = """
 .. |security| raw:: html
@@ -113,15 +99,20 @@ project = 'PVXS'
 copyright = time.strftime('%Y Michael Davidsaver, George McIntyre, Osprey DCS LLC, and SLAC')
 author = 'Michael Davidsaver and George McIntyre'
 
-# Version strings depend on the selected variant. Release is the
-# currently-shipping pvxs tag; dev is the next-release-in-progress tag
-# that the dev variant of the docs is being authored against.
-if docs_variant == "release":
-    version = '1.4'
-    release = '1.4.1'
-else:
-    version = '1.5'
-    release = '1.5.1'
+# The version is the one the sibling pvxs checkout declares.
+def _pvxs_version():
+    path = os.path.join(_here, '..', '..', 'pvxs', 'configure', 'CONFIG_PVXS_VERSION')
+    try:
+        with open(path) as f:
+            text = f.read()
+        parts = [re.search(r'^PVXS_%s_VERSION\s*=\s*(\d+)' % k, text, re.M).group(1)
+                 for k in ('MAJOR', 'MINOR', 'MAINTENANCE')]
+        return '.'.join(parts[:2]), '.'.join(parts)
+    except (OSError, AttributeError):
+        print('WARNING: cannot read the pvxs version from {}'.format(path), file=sys.stderr)
+        return 'unknown', 'unknown'
+
+version, release = _pvxs_version()
 
 
 # -- General configuration ---------------------------------------------------
@@ -140,17 +131,22 @@ extensions = [
     'sphinx_reredirects',
 ]
 
-# Legacy URL redirects: maintained as a JSON file at documentation/legacy-redirects.json
-# so CI can read the same source-of-truth when regenerating site-root stubs with the
-# explicit release/ prefix in the combine-and-deploy step (Decision 9).
-#
-# Both per-variant builds emit relative-target stubs (correct inside the variant
-# subtree); the CI job rewrites them at site root with the release/ prefix.
-with open(os.path.join(os.path.dirname(__file__), 'legacy-redirects.json')) as _f:
+# Pages that moved keep their old URLs as redirects: the former root-level pages
+# listed in legacy-redirects.json, and every page under the retired release/ and
+# dev/ prefixes.
+with open(os.path.join(_here, 'legacy-redirects.json')) as _f:
     redirects = json.load(_f)
 
-# Add any paths that contain templates here, relative to this directory.
-templates_path = ['_templates']
+for _dir, _subdirs, _files in os.walk(_here):
+    _subdirs[:] = [d for d in _subdirs if not d.startswith(('_', '.')) and d not in ('xml', 'diagram_specs')]
+    for _name in _files:
+        if _name.endswith('.rst'):
+            _doc = os.path.relpath(os.path.join(_dir, _name[:-4]), _here).replace(os.sep, '/')
+            for _old in ('release', 'dev'):
+                redirects['{}/{}'.format(_old, _doc)] = '/{}.html'.format(_doc)
+for _page in ('genindex', 'search'):
+    for _old in ('release', 'dev'):
+        redirects['{}/{}'.format(_old, _page)] = '/{}.html'.format(_page)
 
 # The suffix(es) of source filenames.
 # You can specify multiple suffix as a list of string:
@@ -171,7 +167,7 @@ language = 'en'
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
-exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
+exclude_patterns = ['_build', 'xml', 'diagram_specs', 'Thumbs.db', '.DS_Store']
 
 default_role = "any"
 primary_domain = "cpp"
@@ -201,19 +197,10 @@ html_static_path = ['_static']
 html_css_files = [
     'https://fonts.googleapis.com/icon?family=Material+Icons',
     'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined',
-    'version-switcher.css',
 ]
 html_js_files = [
     'spva-search-fix.js',
-    'version-switcher.js',
 ]
-
-# html_context is passed into every Jinja template render. The sidebar
-# override (_templates/sidebar/brand.html) reads docs_variant to preselect
-# the correct dropdown option.
-html_context = {
-    "docs_variant": docs_variant,
-}
 
 html_favicon = 'favicon.png'
 

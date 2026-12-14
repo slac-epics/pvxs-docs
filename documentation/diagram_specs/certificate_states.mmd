@@ -31,7 +31,6 @@ stateDiagram-v2
     PENDING --> VALID: notBefore reached
 
     VALID --> PENDING_RENEWAL: renew_by passed without renewal
-    VALID --> SCHEDULED_OFFLINE: Entered offline schedule window
     VALID --> EXPIRED: notAfter reached
     VALID --> REVOKED: Revoked by administrator
 
@@ -39,9 +38,12 @@ stateDiagram-v2
     PENDING_RENEWAL --> EXPIRED: notAfter reached
     PENDING_RENEWAL --> REVOKED: Revoked by administrator
 
-    SCHEDULED_OFFLINE --> VALID: Offline window ended
-    SCHEDULED_OFFLINE --> EXPIRED: notAfter reached
-    SCHEDULED_OFFLINE --> REVOKED: Revoked by administrator
-
     EXPIRED --> [*]
     REVOKED --> [*]
+
+    note right of REVOKED
+        Reported, not stored: AUTHORITY_REVOKED or
+        AUTHORITY_EXPIRED replaces any state but REVOKED
+        and EXPIRED when an authority in the chain is
+        revoked or has expired.
+    end note
