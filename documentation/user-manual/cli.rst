@@ -163,7 +163,8 @@ Examples:
 
 .. code-block:: shell
 
-   pvxcall CERT:STATUS:27975e6b:07246297371190731775 state=APPROVE
+   # List the certificates waiting for approval, through the PVACMS listing call
+   pvxcall CERT:LIST where="state:PENDING_APPROVAL"
 
 .. _pvxlist:
 
@@ -263,18 +264,17 @@ Usage
 .. code-block:: text
 
  usage:
-   pvxcert [options] <cert_id>                Get certificate status
+   pvxcert [options] <cert_id> Get certificate status
    pvxcert [file_options] [options] (-f | --file) <cert_file>
                                               Get certificate information from the specified cert file
    pvxcert [options] (-A | --approve) <cert_id>
                                               APPROVE pending certificate approval request (ADMIN ONLY)
    pvxcert [options] (-D | --deny) <cert_id>  DENY pending certificate approval request (ADMIN ONLY)
-   pvxcert [options] (-R | --revoke) [<cert_id>]
-                                              REVOKE certificate; if cert_id omitted, reads from
-                                              -f <file> or $EPICS_PVA_TLS_KEYCHAIN
-   pvxcert [options] (-l | --list)            List certificates
-   pvxcert [options] --review-pending         Review certificates awaiting a decision, one at a time
-   pvxcert [options] --review-issued          Review issued certificates for revocation, one at a time
+   pvxcert [options] (-R | --revoke) <cert_id>
+                                              REVOKE certificate (ADMIN ONLY)
+   pvxcert [options] (-l | --list)     List certificates
+   pvxcert [options] --review-pending    Review certificates awaiting a decision
+   pvxcert [options] --review-issued     Review issued certificates for revocation
    pvxcert (-h | --help)                      Show this help message and exit
    pvxcert (-V | --version)                   Print version and exit
 
@@ -283,27 +283,40 @@ Usage
 
  options:
    (-w | --timeout) <timout_secs>             Operation timeout in seconds.  Default 5.0s
+   (--cert-pv-prefix) <prefix>                Status PV prefix for the <cert_id> form.  Default CERT:STATUS:
    (--cert-list-pv-prefix) <prefix>           Prefix the listing is served under.  Default CERT
    (--format) <columns|csv|json>              How --list writes its table.  Default columns
+   (--where) <expression>                     Narrow the listing.  See below
+   (--pending)                                Short for --where "state:PENDING_APPROVAL"
+   (--expiring) <period>                      Short for --where "expires_before:<period> and state:VALID"
+   (--review-pending)                         Ask about each certificate awaiting a decision in turn.
+                                              Answer approve, deny, skip, stop or cancel.  Nothing is
+                                              written until you confirm once at the end
+   (--review-issued)                          Ask about each issued certificate in turn, narrowed by
+                                              --where.  Answer revoke, skip, stop or cancel
+   (--all) [approve|deny]                     Decide every listed certificate without being asked.
+                                              Takes approve or deny with --review-pending, no value
+                                              with --review-issued
+   (--yes)                                    Answer the final confirmation.  With --all this approves
+                                              or revokes without checking any request identifier
    (-d | --debug)                             Debug mode: Shorthand for $PVXS_LOG="pvxs.*=DEBUG"
    (-v | --verbose)                           Verbose mode
-   (-X | --dump)                              Dump all available certificate and status details
 
 Certificate ID Format
 ^^^^^^^^^^^^^^^^^^^^^
 
 Certificates are identified by a compound ``<issuer>:<serial>`` string:
 
-- ``<issuer>`` — first 8 hex digits of the issuer's Subject Key Identifier
+- ``<issuer>`` — first 8 hex digits of the issuer's Subject Key Identifier, lower case
 - ``<serial>`` — certificate serial number, zero-padded to 20 digits
 
 For example::
 
    27975e6b:07246297371190731775
 
-This ID is displayed when certificates are created or can be found in the certificate details
-of PKCS#12 keychain files. ``pvxcert`` normalises the issuer:serial string from user input
-before use as a PV name key, so unpadded input is accepted and canonicalised automatically.
+This ID is displayed when certificates are created and in the certificate
+details of PKCS#12 keychain files. ``pvxcert`` appends it to the status PV
+prefix exactly as typed, so write it in this form.
 
 Options
 ^^^^^^^
@@ -317,17 +330,19 @@ Options
    * - ``<cert_id>``
      - Certificate identifier in ``<issuer>:<serial>`` format
    * - ``-f``, ``--file`` ``<cert_file>``
-     - Read certificate information from a PKCS#12 keychain file
+     - Read certificate information from a PKCS#12 keychain file, then query
+       its status. Cannot be combined with ``-A``, ``-D`` or ``-R``.
    * - ``-p``, ``--password``
      - Prompt for keychain file password (use with ``-f``)
    * - ``-A``, ``--approve`` ``<cert_id>``
      - Approve a pending certificate request (**admin only**)
    * - ``-D``, ``--deny`` ``<cert_id>``
      - Deny a pending certificate request (**admin only**)
-   * - ``-R``, ``--revoke`` ``[<cert_id>]``
-     - Revoke an active certificate. Admin or certificate owner.
-       If ``<cert_id>`` is omitted, the certificate is read from ``-f <file>`` or
-       ``$EPICS_PVA_TLS_KEYCHAIN``.
+   * - ``-R``, ``--revoke`` ``<cert_id>``
+     - Revoke a certificate in ``PENDING_APPROVAL``, ``PENDING`` or
+       ``VALID``. An administrator may revoke any certificate but their own;
+       anyone else may revoke a certificate whose common name matches the one
+       they authenticated with.
    * - ``-l``, ``--list``
      - List the certificates the certificate manager holds, newest first.
        The request identifier column carries a value only for an
@@ -344,24 +359,25 @@ Options
        values for one field are separated by ``|`` and mean any of them.
    * - ``--pending``
      - Short for ``--where "state:PENDING_APPROVAL"``. Cannot be combined with
-       ``--where``.
+       ``--where`` or ``--expiring``.
    * - ``--expiring`` ``<period>``
      - Short for ``--where "expires_before:<period> and state:VALID"``. Cannot be
-       combined with ``--where``.
+       combined with ``--where`` or ``--pending``.
+   * - ``--cert-pv-prefix`` ``<prefix>``
+     - The status PV prefix the identifier is appended to (default
+       ``CERT:STATUS:``). Ignored with ``-f``, which reads the full status PV
+       name from the certificate.
    * - ``--cert-list-pv-prefix`` ``<prefix>``
      - The prefix the listing operation is served under (default ``CERT``)
    * - ``--review-pending``
-     - Ask about each certificate awaiting a decision in turn (**admin only**)
+     - Ask about each certificate awaiting a decision in turn
    * - ``--review-issued``
-     - Ask about each issued certificate in turn, narrowed by ``--where`` (**admin only**)
+     - Ask about each issued certificate in turn, narrowed by ``--where``
    * - ``--all`` ``[approve|deny]``
      - Decide every listed certificate without being asked. Takes ``approve`` or ``deny``
        with ``--review-pending``, and no value with ``--review-issued``
    * - ``--yes``
-     - Answer the final confirmation
-   * - ``-X``,``--dump``
-     - Print verbose X.509 certificate details, decoded extensions,
-       and the full certificate chain (end-entity + intermediate CAs). Use with ``-f``.
+     - Answer the final confirmation. Needs a terminal or ``--all``.
    * - ``-w``, ``--timeout`` ``<seconds>``
      - Operation timeout in seconds (default: 5.0)
    * - ``-d``, ``--debug``
@@ -373,6 +389,12 @@ Options
    * - ``-V``, ``--version``
      - Print version information
 
+The ``--where`` fields are ``id``, ``serial``, ``issuer``, ``name``, ``org``,
+``unit``, ``country``, ``state``, ``type``, ``issued``, ``expires``,
+``renew_by`` and ``changed``, and the ``_before`` and ``_after`` forms of the
+date fields, such as ``expires_before``. The standard authenticator puts the
+requester's host name in ``org``.
+
 Examples
 ^^^^^^^^
 
@@ -380,14 +402,8 @@ Examples
 
 .. code-block:: shell
 
-   # Simplest form: no arguments reads from $EPICS_PVA_TLS_KEYCHAIN automatically
-   pvxcert
-
-   # Query from an explicit keychain file
+   # Read a keychain file and query the status of its certificate
    pvxcert -f ~/.config/pva/1.5/client.p12
-
-   # Verbose X.509 dump — full chain, all extensions (-X / --dump)
-   pvxcert -X -f ~/.config/pva/1.5/client.p12
 
    # Query a password-protected keychain file
    pvxcert -p -f /path/to/server.p12
@@ -395,46 +411,45 @@ Examples
    # Query by certificate ID (issuer:serial)
    pvxcert 27975e6b:07246297371190731775
 
-Example status output:
+Example output of ``pvxcert -f``:
 
 .. code-block:: text
 
    Certificate Details:
    ============================================
-   Subject        : CN=ioc01, O=SLAC, C=US
-   Issuer         : CN=EPICS Root Certificate Authority, O=certs.epics.org
-   Serial         : 07246297371190731775
-   Not Before     : 2026-02-01 00:00:00 UTC
-   Not After      : 2027-02-01 00:00:00 UTC
+
+   Certificate ID : a63069fa:04178412689859943452
+   Entity Subject : CN=admin, C=US
+   Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+   Valid From     : 2026-12-14 16:12:56 UTC
+   Expires On     : 2027-06-14 16:12:56 UTC
    --------------------------------------------
-   Primary Root CA : CN=Facility Root,O=EPICS Org
-   Trusted Root CA : CN=Department A Root,O=EPICS Org
+   Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
-   Online Certificate Status:
+   Certificate Status:
    ============================================
-   Get Status ==> 27975e6b:07246297371190731775
-   ============================================
-   Status         : VALID
-   Status Date    : 2026-04-19 12:00:00 UTC
-   Valid Until    : 2026-04-19 12:30:00 UTC
+   Certificate ID: a63069fa:04178412689859943452
+   Status        : VALID
+   Status Issued : 2026-12-14 16:13:04 UTC
+   Status Expires: 2026-12-14 16:43:04 UTC
+   --------------------------------------------
 
-   Connection Details:
-   ============================================
-   PVACMS Node Address: 192.168.10.5:5076
-   PVACMS Node ID  : 2dc74177:a3f2e1b0c9d4...
-   Local Interface : 127.0.0.1
-   Response Size   : 842 bytes
+A revoked certificate adds a ``Revocation Date:`` line. A keychain file that
+cannot be read prints ``Not configured: <reason>`` under an
+``Online Certificate Status:`` heading, and ``pvxcert`` exits ``0``.
 
-The ``Root CA`` lines list the trust anchors the keychain holds, one per line, the primary
-first. Nothing in the file marks which anchor is the primary one, so these lines are where you
-see which it is, and catch the wrong one before anything is built on the file. A keychain
-holding no anchors prints none of them.
+The ``Root CA`` lines list the trust anchors the keychain holds, one per line,
+the primary first, labelled ``Primary Root CA`` and ``Trusted Root CA``.
+Nothing in the file marks which anchor is the primary one, so these lines are
+where you see which it is, and catch the wrong one before anything is built on
+the file. A keychain holding no anchors prints none of them.
 
 A keychain may hold an anchor and no identity certificate at all. ``pvxcert`` then prints
 ``No identity certificate; trust anchors only:`` followed by the same listing.
 
-The anchor lines go to standard output and the headings and separators to standard error, so
-``pvxcert -f <file> | ...`` carries the anchors without them.
+The certificate lines and the status lines go to standard output, and the
+headings and separators to standard error, so ``pvxcert -f <file> | ...``
+carries the facts without the decoration.
 
 **Administrative operations:**
 
@@ -446,28 +461,29 @@ The anchor lines go to standard output and the headings and separators to standa
    # Deny a pending certificate request (admin)
    pvxcert -D 27975e6b:07246297371190731775
 
-   # Revoke by certificate ID (admin or owner)
+   # Revoke a certificate
    pvxcert -R 27975e6b:07246297371190731775
 
-   # Revoke own certificate from keychain file (owner, no cert_id needed)
-   pvxcert -R -f ~/.config/pva/1.5/client.p12
+A successful operation prints, for example:
 
-   # Revoke own certificate from $EPICS_PVA_TLS_KEYCHAIN (owner)
-   pvxcert -R
+.. code-block:: text
+
+   Approve ==> CERT:STATUS:27975e6b:07246297371190731775 ==> Completed Successfully
 
 .. note::
 
-   Administrative operations (approve, deny, revoke with cert_id)
-   require appropriate access control permissions configured in the :ref:`pvacms` ACF.
-   Certificate owners may revoke their own certificate (``-R`` without a cert_id)
-   without admin rights.
+   Approving and denying require ``WRITE`` access at level 1 in the
+   :ref:`pvacms` access security file. Revoking is also allowed to the holder
+   of the certificate, identified by its common name, but not to an
+   administrator for their own certificate.
 
-Under the hood, ``pvxcert`` sends a ``PUT`` to the :ref:`pvacms` on the PV associated with the certificate:
+``pvxcert`` sends a ``PUT`` to :ref:`pvacms` on the status PV of the
+certificate:
 
 .. code-block:: console
 
     Structure
-        string     state    # APPROVE, DENY, REVOKE
+        string     state    # APPROVED, DENIED, REVOKED
 
 Reviewing several certificates at a time
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -503,8 +519,9 @@ the status of every decided certificate is read again, and any that has changed 
 listing is dropped and reported rather than written over.
 
 Certificates the certificate manager will not accept a revocation for are listed with the reason
-and never asked about: a status other than ``PENDING_APPROVAL``, ``PENDING`` or ``VALID``, and
-your own certificate, which you may not revoke.
+and never asked about: those with a status other than ``PENDING_APPROVAL``, ``PENDING`` or
+``VALID``. An administrator's own certificate is offered like any other, and the certificate
+manager's refusal is reported against it.
 
 .. code-block:: shell
 
@@ -512,7 +529,7 @@ your own certificate, which you may not revoke.
    pvxcert --review-pending
 
    # Work through the certificates issued to one host
-   pvxcert --review-issued --where "host:cage.epics.org and state:VALID"
+   pvxcert --review-issued --where "org:cage.epics.org and state:VALID"
 
 The request identifier is shown for each certificate waiting for a decision, in the same form
 :ref:`authnstd_tool` gave the person who asked for it. The certificate creation request travels
@@ -571,9 +588,10 @@ This applies to the default query only. ``--approve``, ``--deny`` and
 How an authority identifier is written
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Wherever an authority identifier is given, it is hexadecimal digits with colons,
-hyphens, spaces and tabs ignored and capitals folded, so all of these name the
-same authority:
+The authenticators' ``-i``/``--issuer`` option and the ``EPICS_PVA_AUTH_ISSUER``
+and ``EPICS_PVAS_AUTH_ISSUER`` variables take an authority identifier as
+hexadecimal digits, with colons, hyphens, spaces and tabs ignored and capitals
+folded, so all of these name the same authority:
 
 .. code-block:: text
 
@@ -606,10 +624,20 @@ Obtain a client, server, or IOC certificate using self-declared credentials
 (username and hostname).  Certificates start in ``PENDING_APPROVAL`` unless
 the site policy bypasses approval for this usage type.
 
+A keychain that holds no certificate authority must name one with ``--issuer``
+or ``EPICS_PVA_AUTH_ISSUER``, giving the ``Issuer SKID`` from the PVACMS banner
+in full. Otherwise every authenticator refuses before sending anything:
+
+.. code-block:: text
+
+   ERR cms.auth.common No trusted issuer available: specify the expected issuer with --issuer (or EPICS_PVA_AUTH_ISSUER), or pre-provision a keychain containing the certificate authority to trust (authnstd --trust-anchor --issuer <id>). This prevents silently trusting an authority delivered over an untrusted channel.
+
 See the authnstd section in :doc:`/programmers-ref/spva-authentication`
 for full details, including prior-approval inheritance behaviour.
 
 .. code-block:: shell
+
+   export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
 
    # Create a client certificate for the current user
    authnstd
@@ -620,11 +648,21 @@ for full details, including prior-approval inheritance behaviour.
    # Name a unit inside another unit: innermost first, so staff is inside beamline
    authnstd -u client -n visitor -o lbnl --ou staff --ou beamline
 
-   # Download the Trust Anchor only (no entity certificate)
-   authnstd --trust-anchor
+   # Download the Trust Anchor only (no entity certificate); --issuer is required
+   authnstd --trust-anchor --issuer a63069fad41ee40ae04a54554d952755ba38997b
 
-   # Force overwrite of an existing certificate
+   # Replace a certificate the keychain already holds
    authnstd --force
+
+A request that waits for approval prints the request identifier to send to the
+administrator:
+
+.. code-block:: text
+
+   email this Certificate Request ID: SEJY-GWCM-57PB-EPN7, to your SPVA administrator for approval
+   Keychain file created   : /home/alice/.config/pva/1.5/client.p12
+   Certificate identifier  : a63069fa:10725356834836835769
+   Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
 .. note::
 
@@ -652,7 +690,7 @@ for full details.
 .. code-block:: shell
 
    kinit -l 24h greg@SLAC.STANFORD.EDU
-   authnkrb
+   authnkrb --issuer a63069fad41ee40ae04a54554d952755ba38997b
 
    # Specify a non-default Kerberos realm
    authnkrb --krb-realm EPICS.ORG
@@ -673,7 +711,7 @@ for full details.
 .. code-block:: shell
 
    # Prompt for LDAP password
-   authnldap
+   authnldap --issuer a63069fad41ee40ae04a54554d952755ba38997b
 
    # Supply password on command line (for scripting)
    authnldap -p secret

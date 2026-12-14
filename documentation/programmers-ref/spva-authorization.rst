@@ -29,27 +29,38 @@ available from any operation callback:
 
 .. code-block:: c++
 
+   #include <pvxs/nt.h>
    #include <pvxs/server.h>
+   #include <pvxs/sharedpv.h>
 
-   serv.addSource("mysrc",
-       pvxs::server::StaticSource::build()
-           .add("MY:PV", pvxs::server::SharedPV::buildMailbox())
-           .onOp([](std::unique_ptr<pvxs::server::ConnectOp> &&op) {
-               const auto &creds = op->credentials();
+   auto pv(pvxs::server::SharedPV::buildMailbox());
+   pv.onPut([](pvxs::server::SharedPV& pv,
+               std::unique_ptr<pvxs::server::ExecOp>&& op,
+               pvxs::Value&& value) {
+       const auto& creds = op->credentials();
 
-               if (creds.method == "x509") {
-                   // mTLS: creds.account is the peer's certificate CN
-                   // creds.isTLS is true
-                   // creds.roles() contains group memberships
-                   if (creds.account == "alice") { /* authorised */ }
-               } else if (creds.isTLS) {
-                   // Server-only TLS: encrypted but client has no cert
-               } else {
-                   // Plain TCP: legacy PVA
-               }
+       if (creds->method == "x509") {
+           // mTLS: creds->account is the peer's certificate CN
+           // creds->isTLS is true
+           // creds->roles() contains group memberships
+           if (creds->account != "alice") {
+               op->error("not authorised");
+               return;
+           }
+       } else if (creds->isTLS) {
+           // Server-only TLS: encrypted but client has no cert
+       } else {
+           // Plain TCP: legacy PVA
+       }
 
-               op->connect(pvxs::nt::NTScalar{pvxs::TypeCode::Float64}.create());
-           }));
+       pv.post(value);
+       op->reply();
+   });
+   pv.open(pvxs::nt::NTScalar{pvxs::TypeCode::Float64}.create());
+
+   auto serv(pvxs::server::Config::fromEnv().build());
+   serv.addSource("mysrc", pvxs::server::StaticSource::build().add("MY:PV", pv).source());
+   serv.run();
 
 **Python (P4P)**
 

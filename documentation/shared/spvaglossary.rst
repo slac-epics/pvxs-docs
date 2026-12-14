@@ -75,11 +75,11 @@
 
 - Custom Extension, for X.509 Certificates.
 
-  The ``X.509`` certificate format allows for the inclusion of custom extensions, (``RFC 5208``),
-  which are data blobs encoded within certificates and signed alongside other certificate claims.
-  In Secure PVAccess, we use a custom extension ``status_monitoring_extension``.
-  If present, the extension mandates that a certificate shall only be considered valid only if
-  its status is successfully verified retrieved from the PV provided within the extension and that the certificate status received is ``VALID``.
+  The ``X.509`` certificate format allows custom extensions (``RFC 5280``): data
+  encoded within a certificate and signed with its other claims. Secure PVAccess
+  defines ``SPvaCertStatusURI`` (``1.3.6.1.4.1.37427.1``), which names the
+  certificate's status PV. When present, a certificate is valid only while the
+  status read from that PV is ``VALID``.
 
 .. _glossary_diskless_server:
 .. _glossary_diskless_node:
@@ -111,9 +111,10 @@
   The PVAccess RPC message sent by an authenticator tool (``authnstd``,
   ``authnkrb``, ``authnldap``) to PVACMS to request a signed X.509 certificate.
   The CCR carries the public key, requested subject fields (CN/O/OU/C), desired
-  validity period, the status-monitoring extension, and authenticator-specific verifier
-  data (e.g. a Kerberos GSSAPI token). PVACMS verifies the CCR, signs the
-  certificate, and returns it to the requester.
+  validity period, a ``no_status`` flag asking for no status monitoring, and
+  authenticator-specific verifier data (e.g. a Kerberos GSSAPI token). PVACMS
+  verifies the CCR, decides whether the certificate carries the status
+  extension, signs the certificate, and returns it to the requester.
 
 .. _glossary_cert_status_pv:
 
@@ -143,10 +144,10 @@
 - DegradedMode.
 
   A TLS context state in which TLS is not offered or accepted because the entity's
-  own certificate is permanently invalid (``REVOKED`` or ``EXPIRED``) or no
-  certificate or Trust Anchor is configured. The entity falls back to plain TCP.
-  This is a terminal state for a given certificate; recovery requires a new
-  certificate to be provisioned.
+  own certificate is permanently invalid (``REVOKED`` or ``EXPIRED``), or its
+  status extension cannot be read. The entity uses plain TCP. This is a
+  terminal state for a given certificate; recovery requires a new certificate
+  and ``reconfigure()``.
 
 .. _glossary_tcpready:
 
@@ -161,8 +162,11 @@
 
 - TlsReady.
 
-  A TLS context state in which the entity's own certificate status is ``GOOD``
-  and both TCP and TLS connections are served.
+  A TLS context state in which both TCP and TLS connections are served: the
+  entity's own certificate status is ``GOOD``, status checking is disabled, or
+  the certificate carries no status extension. A client whose keychain holds
+  trust anchors but no certificate is also here, for TLS without a client
+  certificate.
 
 .. _glossary_pending_renewal:
 
@@ -223,9 +227,9 @@
     - A Ticket Granting Ticket (``TGT``) allows clients to subsequently request Service Tickets
     - Service Tickets are passed to servers as the client’s credentials.
 
-  - An important distinction with Kerberos is that it uses a symmetric key system where the same key used
-    to encode data is used to decode it therefore that key is never shared and so only the KDC
-    can verify a Kerberos ticket that it has issued – clients or servers can’t independently verify that a ticket is valid.
+  - Kerberos uses symmetric keys. A service verifies a ticket issued to it with
+    its own key from a keytab, without contacting the KDC. PVACMS verifies
+    ``authnkrb`` requests this way.
 
 .. _glossary_mtls:
 
@@ -263,8 +267,8 @@
 
   The certificate authority server provided by the ``pvxs-cms`` module. PVACMS
   issues, stores, and revokes X.509 certificates for EPICS agents. It
-  publishes certificate status over PVAccess (``CERT:STATUS``, ``CERT:HEALTH``,
-  ``CERT:METRICS``) and accepts certificate management commands via ``pvxcert``.
+  publishes certificate status over PVAccess (``CERT:STATUS``) and accepts
+  certificate management commands via ``pvxcert``.
 
 .. _glossary_pkcs12:
 
@@ -280,7 +284,7 @@
   - the EPICS agent's certificate created using the public key.
   - the Certificate Authority keychain
 
-  The PKCS#12 files are referenced by environment variables described in the :ref:`configuration`.
+  The PKCS#12 files are referenced by environment variables described in :ref:`environment_variables`.
 
 
 
@@ -290,8 +294,9 @@
 
   The self-signed Root CA certificate that an EPICS agent uses to verify peer
   certificate chains. Any certificate whose chain does not trace back to the
-  Trust Anchor is rejected at the TLS handshake. Distributed as a PKCS#12 file
-  via ``authnstd --trust-anchor`` or ``authnkrb --trust-anchor``.
+  Trust Anchor is rejected at the TLS handshake. PVACMS writes it to
+  ``trust_anchor.p12`` for handing out, and ``authnstd --trust-anchor --issuer
+  <id>`` retrieves it into a keychain.
 
 .. _glossary_skid:
 

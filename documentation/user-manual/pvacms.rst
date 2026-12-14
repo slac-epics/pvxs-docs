@@ -596,32 +596,23 @@ The protocol, its signing and ordering rules, and its load are described in
 
 .. _pvacms_sqlite_hardening:
 
-SQLite Hardening
-----------------
+Certificate Database
+--------------------
 
-PVACMS enables several SQLite hardening settings on every database connection:
+The certificate database is a SQLite file, ``${XDG_DATA_HOME}/pva/1.5/certs.db``
+by default. It holds three tables: ``certs``, one row per certificate;
+``cert_request_ids``, the request identifier of each certificate that waited
+for approval; and ``cert_subject_units``, each certificate's organizational
+units in order. On every start PVACMS creates any table that is missing and
+adds any column an older database lacks, so a database from an earlier version
+opens without a separate migration step.
 
-- **WAL mode** (``PRAGMA journal_mode=WAL``) — reduces write contention and improves
-  read concurrency. WAL checkpoints run on an independent timer separate from the
-  status-monitor cycle; the first checkpoint is deferred at startup to avoid startup
-  latency.
-- **Busy timeout** (``sqlite3_busy_timeout``) — prevents ``SQLITE_BUSY`` errors on
-  concurrent access from backup or cluster operations.
-- **Foreign keys** (``PRAGMA foreign_keys=ON``) — enforces referential integrity.
-- **Schema versioning** (``schema_version`` table) — tracks the migration level; used by
-  the startup self-tests to detect rollback against a newer schema.
+Every connection is opened with these settings:
 
-The database schema has evolved through several versions:
+- ``PRAGMA journal_mode=WAL``: readers and one writer work at the same time.
+- ``PRAGMA busy_timeout=5000``: a connection that meets a lock waits up to five
+  seconds for it instead of failing at once.
+- ``PRAGMA foreign_keys=ON``: references between the tables are enforced.
 
-.. list-table::
-   :widths: 15 85
-   :header-rows: 1
-
-   * - Version
-     - Changes
-   * - v1
-     - Initial schema: ``certs`` table.
-   * - v2
-     - Added ``audit`` table for persistent certificate lifecycle events.
-
-Each migration runs automatically on first open of a database at an older schema version.
+A setting that cannot be applied is logged on ``cms.db.hardening`` and PVACMS
+continues without it.

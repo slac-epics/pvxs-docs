@@ -71,16 +71,15 @@ Monitoring and logs
 -------------------
 
 For application-level health, expose explicit process variables from your
-own service and use PVACMS operational process variables for certificate
-authority health. PVACMS publishes health, metrics, certificate-status,
-validity-schedule, and audit-related endpoints described under
-:ref:`pvacms_operational_pvs`.
+own service. PVACMS publishes certificate status, the certificate listing and
+its views, and its start-up banner reports the cluster state; it has no
+separate health or metrics process variables.
 
 For protocol and TLS debugging, enable the narrowest useful log category:
 
 .. code-block:: shell
 
-   export PVXS_LOG="pvxs.auth.mon=DEBUG pvxs.stapling=DEBUG"
+   export PVXS_LOG="pvxs.certs.mon=DEBUG pvxs.stapling=DEBUG"
 
 Useful categories are listed in :ref:`protocol_debugging`. If pvxs was
 built with ``PVXS_ENABLE_SSLKEYLOGFILE=YES``, set ``SSLKEYLOGFILE`` to

@@ -30,17 +30,19 @@ What remains compatible
      - Can bridge networks and enforce access rules using authenticated
        identity.
    * - Phoebus / CS-Studio
-     - Java-side SPVA support is planned for this documentation set.
-       Until that lands, treat Java client TLS behaviour as deployment-
-       specific and verify it against your Phoebus build.
+     - The Java PVAccess library in Phoebus ``master`` speaks Secure
+       PVAccess: TLS, X.509 client certificates read from
+       ``EPICS_PVA_TLS_KEYCHAIN``, ``pvas://`` name servers, and
+       ``CERT:STATUS`` monitoring.
 
 Mixed secure and plain operation
 --------------------------------
 
 SPVA deployments commonly run in one of three modes:
 
-* **Plain compatibility period** — servers still answer plain PVAccess so
-  old clients keep working while certificates are rolled out.
+* **Plain compatibility period** — servers still answer plain PVAccess on
+  their plain TCP listener, so old clients keep working while certificates
+  are rolled out.
 * **Server-authenticated TLS** — clients verify the server but do not
   present client certificates. This protects against passive observation
   and server spoofing, but it does not give the server a user identity for
@@ -48,20 +50,21 @@ SPVA deployments commonly run in one of three modes:
 * **Mutual TLS** — both sides present certificates. This is the normal
   end state for identity-based authorization.
 
-For a server that must support old clients temporarily:
+A server with a keychain listens on both its plain TCP port and its TLS
+port, so old clients keep working with no further setting. ``client_cert``
+decides only what a TLS connection must present: ``optional``, the default,
+accepts a TLS client with no certificate, and ``require`` refuses one.
+
+To serve TLS only, close the plain TCP listener:
 
 .. code-block:: shell
 
-   export EPICS_PVAS_TLS_OPTIONS="client_cert=optional on_expiration=fallback-to-tcp"
+   export EPICS_PVAS_TLS_OPTIONS="client_cert=require"
+   export EPICS_PVAS_SERVER_PORT=NO
 
-For a server that should require authenticated clients:
-
-.. code-block:: shell
-
-   export EPICS_PVAS_TLS_OPTIONS="client_cert=require on_expiration=standby"
-
-Do not leave fallback enabled by accident. If plain clients can write to a
-process variable, access security must explicitly allow that risk.
+While the plain listener is open, plain clients connect as ``anonymous`` or
+``ca``. If they can write to a process variable, access security must allow
+that explicitly.
 
 Gateway deployments
 -------------------
@@ -96,8 +99,7 @@ for SPVA:
 3. certificate-status monitoring semantics match the PVACMS deployment.
 
 The central SPVA protocol semantics are in :doc:`/protocol-spec/spva`.
-User-facing Phoebus setup will be documented here when the Java-side SPVA
-work lands.
+Phoebus documents its own setup in ``core/pva/TLS.md``.
 
 Migration checklist
 -------------------
@@ -106,8 +108,9 @@ Migration checklist
 2. Issue certificates for a small client/server pair and test with
    ``pvxinfo`` and ``pvxget``.
 3. Enable SPVA on one non-critical IOC or service.
-4. Decide whether plain PVAccess fallback is allowed during migration.
+4. Decide how long the plain TCP listener stays open during migration.
 5. Move cross-zone access behind the Secure PVA Gateway.
 6. Convert access security rules to check authenticated identity where
    writes or administrative operations are involved.
-7. Disable fallback once all required clients have a secure path.
+7. Set ``EPICS_PVAS_SERVER_PORT=NO`` once all required clients have a secure
+   path.

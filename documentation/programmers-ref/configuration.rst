@@ -10,81 +10,85 @@ Environment Variables
 
 The following environment variables control SPVA behavior.
 
-.. note::
+A server reads the ``PVAS`` form of a variable and falls back to the ``PVA``
+form; a client reads only the ``PVA`` form. ``EPICS_PVA_SERVER_PORT`` is the
+exception: a client reads it first and falls back to the ``PVAS`` form.
 
-   The PVAS variant of each environment variable supersedes the PVA variant when both are set.
-   For example, ``EPICS_PVAS_TLS_KEYCHAIN`` takes precedence over ``EPICS_PVA_TLS_KEYCHAIN``.
+.. list-table::
+   :widths: 28 24 48
+   :header-rows: 1
 
+   * - Variable
+     - Value
+     - Meaning
+   * - ``EPICS_PVA_TLS_KEYCHAIN``, ``EPICS_PVAS_TLS_KEYCHAIN``
+     - Path to a keychain file. Append ``;<password>`` if the file is encrypted.
+     - The keychain holding this process's certificate, private key, and trust
+       anchors. When unset, a client uses ``${XDG_CONFIG_HOME}/pva/1.5/client.p12``
+       and a server ``${XDG_CONFIG_HOME}/pva/1.5/server.p12`` if that file
+       exists. With no keychain a process uses plain TCP only. A client whose
+       keychain holds trust anchors but no certificate connects over TLS
+       without presenting one. A keychain with no trust anchor is refused.
+   * - ``EPICS_PVA_TLS_OPTIONS``, ``EPICS_PVAS_TLS_OPTIONS``
+     - Space-separated tokens, listed below.
+     - TLS behaviour. The server reads ``EPICS_PVAS_TLS_OPTIONS`` whole, so it
+       replaces the client variable rather than adding to it.
+   * - ``EPICS_PVA_CERT_PV_PREFIX``, ``EPICS_PVAS_CERT_PV_PREFIX``
+     - Prefix, e.g. ``ORNL_CERTS``. Default ``CERT``.
+     - Read by PVACMS and the authenticators only: the prefix PVACMS publishes
+       under. Clients and servers read the status PV name from the
+       certificate, not from this variable.
+   * - ``EPICS_PVA_TLS_PORT``, ``EPICS_PVAS_TLS_PORT``
+     - Port number, default ``5076``; or ``NO``, ``FALSE``, ``OFF``,
+       ``DISABLED`` (case ignored).
+     - The Secure PVAccess port: for a client, the server port to connect to;
+       for a server, the local port to listen on. On a server a disable token
+       stops the TLS listener. A client ignores a disable token and keeps the
+       default port.
+   * - ``EPICS_PVA_SERVER_PORT``, ``EPICS_PVAS_SERVER_PORT``
+     - Port number, default ``5075``; or a disable token.
+     - The plaintext PVAccess port. On a server a disable token stops the
+       plaintext TCP listener. A client ignores a disable token and keeps the
+       default port.
+   * - ``EPICS_PVA_BROADCAST_PORT``, ``EPICS_PVAS_BROADCAST_PORT``
+     - Port number, default ``5076``; or a disable token.
+     - UDP port for search requests and beacons. On a server a disable token
+       stops the UDP search listeners and the beacons, so the server can only
+       be found through a name server. A client reads only
+       ``EPICS_PVA_BROADCAST_PORT`` and ignores a disable token.
+   * - ``SSLKEYLOGFILE``
+     - Path to a key log file.
+     - When set, TLS session keys are written to this file. Compiled in by
+       default; a build with ``PVXS_ENABLE_SSLKEYLOGFILE=NO`` ignores it.
 
-+--------------------------+----------------------------+-------------------------------------+---------------------------------------------------------------+
-| Name                     | Key                        | Value                               | Description                                                   |
-+==========================+============================+=====================================+===============================================================+
-| EPICS_PVA_CERT_PV_PREFIX | {string prefix for certificate management PVs}                   | PVACMS/authn only. Replaces the default ``CERT`` prefix that  |
-|                          | e.g. ``ORNL_CERTS``                                              | PVACMS publishes under. Clients/servers read the status PV    |
-|                          |                                                                  | name from the certificate, not from this variable.            |
-+--------------------------+------------------------------------------------------------------+---------------------------------------------------------------+
-| EPICS_PVA_TLS_KEYCHAIN   | {fully qualified path  to keychain file}                         | Fully qualified path to the keychain file containing the      |
-+--------------------------+                                                                  | certificate and private keys used in the TLS handshake.       |
-| EPICS_PVAS_TLS_KEYCHAIN  | e.g. ``~/.config/client.p12``,                                   | If not specified, TLS is disabled. If the keychain file is    |
-|                          | ``~/.config/server.p12``,                                        | encrypted, append the password after a semicolon, e.g.        |
-|                          | ``~/.config/client.p12;password``                                | ``~/.config/client.p12;password``.                            |
-+--------------------------+----------------------------+-------------------------------------+---------------------------------------------------------------+
-| EPICS_PVA_TLS_OPTIONS    | ``client_cert``            | ``optional`` (default)              | During TLS handshake require client certificate to be         |
-|                          |                            |                                     | presented                                                     |
-|                          | Controls whether client    +-------------------------------------+---------------------------------------------------------------+
-| Space-separated          | certificates are required. | ``require``                         | Don't require client certificate to be presented.             |
-| key=value pairs.         +----------------------------+-------------------------------------+---------------------------------------------------------------+
-|                          | ``on_expiration``          | ``fallback-to-tcp``  (default)      | For servers only tcp search requests will be responded to.    |
-|                          |                            |                                     | For clients then no client certificate will be presented      |
-|                          | Behavior when a            |                                     | in the TLS handshake (but searches will still offer both tls  |
-|                          | certificate has expired    |                                     | and tcp as supported protocols)                               |
-|                          | and cannot be              +-------------------------------------+---------------------------------------------------------------+
-|                          | automatically              | ``shutdown``                        | The process will exit gracefully.                             |
-|                          | reprovisioned.             +-------------------------------------+---------------------------------------------------------------+
-|                          |                            | ``standby``                         | Servers will not respond to any requests until a new          |
-|                          |                            |                                     | certificate is successfully provisioned.  It will keep        |
-|                          |                            |                                     | retrying the keychain file periodically.  When a valid        |
-|                          |                            |                                     | certificate is available it will continue as normal.          |
-|                          |                            |                                     |                                                               |
-|                          |                            |                                     | For a client standby has the same effect as shutdown.         |
-|                          +----------------------------+-------------------------------------+---------------------------------------------------------------+
-|                          | ``no_revocation_check``    |                                     | Disables certificate revocation status monitoring. The        |
-|                          |                            |                                     | certificate cannot be revoked while this flag is set.         |
-|                          | Controls certificate       |                                     | Default: revocation status monitoring is enabled.             |
-|                          | revocation monitoring.     |                                     |                                                               |
-|                          +----------------------------+-------------------------------------+---------------------------------------------------------------+
-|                          | ``no_stapling``            | ``yes``, ``true``, ``1``            | Servers won't staple certificate status, clients won't        |
-|                          |                            |                                     | request stapling information during TLS handshake             |
-|                          | Controls OCSP stapling.    +-------------------------------------+---------------------------------------------------------------+
-|                          |                            | ``no``, ``false``, ``0`` (default)  | Stapling is enabled.                                          |
-+--------------------------+----------------------------+-------------------------------------+---------------------------------------------------------------+
-| EPICS_PVA_TLS_PORT       | {port number} default ``5076``                                   | Port number for Secure PVAccess. For clients, the server port |
-+--------------------------+                                                                  | to connect to (PVA). For servers, the local port to listen on |
-| EPICS_PVAS_TLS_PORT      | e.g. ``8076``                                                    | (PVAS).                                                       |
-|                          |                                                                  |                                                               |
-|                          | ``NO``, ``FALSE``, ``OFF``,                                      | On a server a disable token stops the TLS listener. A client  |
-|                          | ``DISABLED`` (case ignored)                                      | ignores a disable token and keeps the default port.           |
-+--------------------------+------------------------------------------------------------------+---------------------------------------------------------------+
-| EPICS_PVA_SERVER_PORT    | {port number} default ``5075``                                   | Port number for plaintext PVAccess. For clients, the server   |
-+--------------------------+                                                                  | port to connect to (PVA). For servers, the local port to      |
-| EPICS_PVAS_SERVER_PORT   | e.g. ``8075``                                                    | listen on (PVAS).                                             |
-|                          |                                                                  |                                                               |
-|                          | ``NO``, ``FALSE``, ``OFF``,                                      | On a server a disable token stops the plaintext TCP listener. |
-|                          | ``DISABLED`` (case ignored)                                      | A client ignores a disable token and keeps the default port.  |
-+--------------------------+------------------------------------------------------------------+---------------------------------------------------------------+
-| EPICS_PVA_BROADCAST      | {port number} default ``5076``                                   | UDP port for search requests and beacons.                     |
-| _PORT                    |                                                                  |                                                               |
-+--------------------------+ e.g. ``5077``                                                    | On a server a disable token stops the UDP search listeners    |
-| EPICS_PVAS_BROADCAST     |                                                                  | and the beacons, so no client finds the server by UDP         |
-| _PORT                    | ``NO``, ``FALSE``, ``OFF``,                                      | broadcast: it must be reached through a name server or an     |
-|                          | ``DISABLED`` (case ignored)                                      | explicit address. A client reads only                         |
-|                          |                                                                  | ``EPICS_PVA_BROADCAST_PORT`` and ignores a disable token.     |
-+--------------------------+------------------------------------------------------------------+---------------------------------------------------------------+
-| SSLKEYLOGFILE            | {fully qualified path to key log file}                           | Path to the SSL key log file. When defined and the library is |
-|                          |                                                                  | built with the ``PVXS_ENABLE_SSLKEYLOGFILE`` macro, TLS       |
-|                          | e.g. ``~/.config/keylog``                                        | session keys are written to this file.                        |
-|                          |                                                                  |                                                               |
-+--------------------------+------------------------------------------------------------------+---------------------------------------------------------------+
+The TLS option tokens:
+
+.. list-table::
+   :widths: 30 70
+   :header-rows: 1
+
+   * - Token
+     - Meaning
+   * - ``client_cert=optional``
+     - Default. A server lets a TLS handshake continue when the client
+       presents no certificate. A certificate that is presented is validated,
+       and an invalid one fails the handshake.
+   * - ``client_cert=require``
+     - A server fails any TLS handshake in which the client presents no valid
+       certificate. Plain TCP connections are not affected.
+   * - ``no_revocation_check``
+     - This process does not monitor certificate status. PVACMS can still
+       revoke the certificate; this process does not learn of it.
+   * - ``no_stapling``
+     - Servers do not staple certificate status, and clients do not request it.
+       Takes no value; a value makes the token ignored, with a warning.
+   * - ``no_own_cert_status_check``
+     - See the note below.
+   * - ``on_expiration=...``
+     - Accepted and printed, but has no effect. When a process's own
+       certificate becomes ``EXPIRED`` or ``REVOKED``, it stops using TLS and
+       tears down its live TLS connections; a client reloads its keychain
+       after the certificate's expiry.
 
 .. note::
 
@@ -118,7 +122,6 @@ The following configuration options are available in both
 via their public base class
 :doc:`pvxs::impl::ConfigCommon </maintainer-docs/api-reference-pvxs-configcommon>`:
 
-- `pvxs::impl::ConfigCommon::expiration_behaviour` - Set certificate expiration behavior
 - `pvxs::impl::ConfigCommon::tls_keychain_file` - Set keychain file path
 - `pvxs::impl::ConfigCommon::tls_client_cert_required` - Control client certificate requirements
 - `pvxs::impl::ConfigCommon::tls_port` - Set TLS port number

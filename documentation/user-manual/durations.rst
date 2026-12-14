@@ -101,6 +101,11 @@ The flexible format is accepted by these user-entered values:
   * ``EPICS_PVACMS_CERT_VALIDITY_SERVER``
   * ``EPICS_PVACMS_CERT_VALIDITY_IOC``
 
+* The validity of the certificate authority certificate PVACMS creates:
+
+  * ``pvacms --cert-auth-validity``
+  * ``EPICS_PVACMS_CERT_AUTH_VALIDITY``
+
 * PVACMS status-response freshness:
 
   * ``EPICS_PVACMS_CERT_STATUS_VALIDITY_MINS``
@@ -112,10 +117,14 @@ continues to mean minutes.
 Inputs that are numeric only
 ----------------------------
 
-PVACMS also has several timeout and maintenance settings that are numeric
-seconds, days, request counts, or rates. For example,
-``--monitor-interval-min``,
-``--monitor-interval-max``, ``--backup-interval``, and
-``EPICS_PVACMS_BACKUP_INTERVAL`` are not parsed as flexible duration
-strings. Use the unit named by the option or environment-variable
-description.
+These take a plain number in the unit their description names, and are not
+parsed as duration strings: ``pvacms --status-validity-mins`` (minutes),
+``EPICS_PVACMS_CERT_LIST_EXPIRY_WINDOW`` and
+``EPICS_PVACMS_CERT_LIST_MIN_POST_INTERVAL`` (seconds).
+
+The ``pvxcert`` filter periods are a separate syntax: a number and a unit
+letter, such as ``30d``. A bare number is refused there.
+
+Values read as minutes, such as ``EPICS_PVACMS_CERT_STATUS_VALIDITY_MINS`` and
+``authnstd -t``, are truncated to whole minutes. For ``authnstd -t`` a result
+of zero means the default validity.
