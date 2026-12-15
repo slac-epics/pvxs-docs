@@ -9,7 +9,7 @@ C++ APIs you use to request, install, renew, and monitor certificates.
 
 .. seealso::
 
-   :doc:`/protocol-spec/spva` — wire-level protocol details for SPVA,
+   :doc:`/protocol-spec/spva`: wire-level protocol details for SPVA,
    including certificate management RPC messages.
 
 Public and Private Keys
@@ -17,8 +17,10 @@ Public and Private Keys
 
 Each EPICS agent maintains a public/private key pair for identification:
 
-- The public key identifies the agent to peers.  Its shorthand
-  representation is an 8-character SKID (Subject Key Identifier).
+- The public key identifies the agent to peers.  Its subject key
+  identifier (SKID) is a 40-digit hexadecimal digest of the key.  PV
+  names and certificate identifiers name a certificate authority by the
+  first eight digits of its SKID.
 - The private key must be protected like a password.
 - Both keys are stored in the PKCS#12 keychain file.
 - If the keychain file contains no key pair, any ``authnxxx`` tool will
@@ -47,10 +49,9 @@ modulus, or P-384 ECDSA, for a Certification Authority.  The generated
 requires it should establish its Certification Authority keys with
 other tooling and load them, rather than let PVACMS create them.
 
-No minimum is enforced on a Certification Authority presented to an
-agent.  An authority whose key is weaker than the keys generated here,
-or which uses another algorithm entirely, is accepted: the protocol
-carries no minimum key strength, and none is checked.  An agent that
+pvxs sets no minimum key strength for a Certification Authority
+presented to an agent; only the OpenSSL security level, set by the
+OpenSSL build or its configuration file, applies.  An agent that
 requires a particular strength must read it from the certificate and
 reject what does not meet it.
 
@@ -67,7 +68,9 @@ Administrators distribute PKCS#12 files containing the Root certificate
 to all clients.  These files must be stored at the path specified by
 ``EPICS_PVA_TLS_KEYCHAIN`` or its equivalent.  The trust anchor is
 delivered together with the entity certificate when an ``authnxxx`` tool
-obtains a certificate from PVACMS.
+obtains a certificate from PVACMS.  The tool accepts it only when it
+matches the authority named with ``--issuer`` or
+``EPICS_PVA_AUTH_ISSUER``, or the authority the keychain already holds.
 
 Certificates
 ------------
@@ -105,7 +108,8 @@ Certificate Attributes
 - ``SPVA certificate status extension``: PV name where certificate status
   can be monitored
 - ``SPVA config uri extension``: PV name where certificate configuration
-  can be monitored
+  can be monitored.  Only a certificate requested with ``-D`` carries it,
+  and the authenticator's daemon serves that PV.
 
 Certificate States
 ------------------
@@ -129,26 +133,40 @@ Certificate States
   The certificate itself was not, and the distinction says who to go to.
 - ``AUTHORITY_EXPIRED``: An authority in the certificate's chain expired.
 
+pvxs sorts these into three classes: ``VALID`` is good; ``REVOKED``,
+``EXPIRED`` and ``AUTHORITY_REVOKED`` are bad; every other status is
+unknown, including ``AUTHORITY_EXPIRED``, which pvxs does not know.  See
+:ref:`state_machines`.
+
 .. _certificate_status_message:
 
 Certificate Status Message
 --------------------------
 
-Status response structure:
+Each status PV is an NTEnum.  ``pvxinfo`` prints its full type; in
+outline:
 
-.. code-block:: console
+.. code-block:: text
 
-    Structure
-        enum_t     status               # PENDING_APPROVAL, PENDING, VALID, PENDING_RENEWAL, EXPIRED, REVOKED,
-                                        # AUTHORITY_REVOKED, AUTHORITY_EXPIRED
-        UInt64     serial               # Certificate serial number
-        string     state                # String representation of status
-        enum_t     ocsp_status          # GOOD, REVOKED, UNKNOWN
-        string     ocsp_state           # OCSP state string
-        string     ocsp_status_date     # Status timestamp, informational
-        string     ocsp_certified_until # Validity period end, informational
-        string     ocsp_revocation_date # Revocation date if applicable
-        UInt8A     ocsp_response        # Signed PKCS#7 encoded OCSP response
+    epics:nt/NTEnum:1.0
+        enum_t     value                 # the status: index and choices
+        alarm_t    alarm
+        time_t     timeStamp
+        structure  display
+        uint64_t   serial                # certificate serial number
+        string     state                 # the status, as text
+        uint64_t   renew_by              # renewal deadline, seconds since 1970-01-01 UTC
+        bool       renewal_due           # true when the holder should renew
+        NTEnum     ocsp_status           # OCSP_CERTSTATUS_GOOD, OCSP_CERTSTATUS_REVOKED or OCSP_CERTSTATUS_UNKNOWN
+        string     ocsp_state            # the OCSP status, as text
+        string     ocsp_status_date      # status date, informational
+        string     ocsp_certified_until  # end of the status validity, informational
+        string     ocsp_revocation_date  # revocation date, informational
+        uint8_t[]  ocsp_response         # the signed OCSP response, DER encoded
+
+The status choices, in wire order, are ``UNKNOWN``, ``VALID``,
+``PENDING``, ``PENDING_APPROVAL``, ``PENDING_RENEWAL``, ``EXPIRED``,
+``REVOKED``, ``AUTHORITY_REVOKED`` and ``AUTHORITY_EXPIRED``.
 
 The three date strings in this structure are plain text copies of dates the signed
 certificate status response already carries, and the signature does not cover them. The
@@ -165,40 +183,61 @@ signature either, and a message where the two contradict each other is refused w
 Certificate Creation Request (CCR)
 -----------------------------------
 
-Sent to :ref:`pvacms` to request a new certificate.  The request is a
-PVStructure with the following fields:
+Sent to :ref:`pvacms` to request a new certificate: an RPC to
+``<prefix>:CREATE``, or to ``<prefix>:CREATE:<issuer>`` to ask one
+certificate authority, with the request as the ``query`` of an NTURI.
+The request is a PVStructure with the following fields:
 
-.. code-block:: console
+.. code-block:: text
 
-    Structure
-        string     type               # std, krb, ldap
-        string     name               # Certificate subject name
-        string     country            # Optional: Country code
-        string     organization       # Optional: Organization name
-        string     organization_unit  # Optional: Unit name
-        UInt16     usage              # Certificate usage flags:
+    structure
+        string     type                 # std, krb or ldap
+        string     name                 # common name (CN)
+        string     country              # country (C)
+        string     organization         # organization (O)
+        string     organization_unit    # the innermost organizational unit (OU)
+        string[]   organization_units   # every organizational unit, innermost first
+        uint16_t   usage                # certificate usage flags:
                                         #   0x01: Client
                                         #   0x02: Server
                                         #   0x03: Client and Server
                                         #   0x04: Intermediate Certificate Authority
-                                        #   0x08: CMS
+                                        #   0x08: PVACMS
                                         #   0x0A: Any Server
                                         #   0x10: Certificate Authority
-        UInt32     not_before         # Validity start time (epoch seconds)
-        UInt32     not_after          # Validity end time (epoch seconds)
-        string     pub_key            # Public key data
-        enum_t     status_monitoring_extension  # Include status monitoring
-        structure  verifier           # Optional: Authenticator specific data
+        uint64_t   not_before           # validity start, seconds since 1970-01-01 UTC
+        uint64_t   not_after            # requested validity end; 0 asks for the PVACMS default
+        string     pub_key              # the public key, PEM encoded
+        string     config_uri_base      # set with -D: adds the configuration URI extension
+        bool       no_status            # asks for a certificate without the status extension
+        structure  verifier             # authenticator-specific fields
 
-The ``verifier`` sub-structure is present only when ``type`` references a
-:ref:`pvacms_type_1_auth_methods` or :ref:`pvacms_type_2_auth_methods`
-authenticator.
+The ``verifier`` structure is always present.  It is empty for ``std``,
+and holds the fields of a :ref:`pvacms_type_1_auth_methods` or
+:ref:`pvacms_type_2_auth_methods` authenticator.  A request with an empty
+``pub_key`` creates no certificate: PVACMS replies with its own
+certificate and the chain above it, which is how
+``authnstd --trust-anchor`` obtains a trust anchor.
+
+PVACMS replies with an NTEnum holding the certificate's status
+(``value`` and ``state``), ``serial``, ``issuer``, ``cert_id``,
+``status_pv``, ``expiration``, ``renew_by`` when the certificate has a
+renewal deadline before its expiry, and ``cert``: the certificate,
+PEM encoded, followed by the chain up to the root.  A reply to a
+renewal has no ``cert``.  For a ``std`` request that waits for approval,
+the reply's ``authenticator`` structure carries the request identifier,
+encrypted to the requester's key and signed by the certificate
+authority; ``authnstd`` prints it for the administrator.
 
 How a programmer requests a certificate
 ----------------------------------------
 
-The ``authnxxx`` tools wrap the complete flow.  The steps below explain
-what happens internally, in case you need to drive the flow from code.
+The ``authnxxx`` tools wrap the complete flow, and
+``cms::auth::getCertificate()`` in ``auth.h`` runs it from code.  The
+steps below show what it does.  The classes are in the pvxs-cms source
+tree, ``src/common`` and ``src/authn``; pvxs-cms installs no headers, so
+build against those directories, with ``PVXS_ENABLE_EXPERT_API``
+defined as the pvxs-cms build defines it.
 
 1. Generate or reuse a key pair
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -208,88 +247,100 @@ fresh when none is present:
 
 .. code-block:: c++
 
-   #include "idfilefactory.h"    // pvxs-cms/src/common/
-   #include "security.h"
+   #define PVXS_ENABLE_EXPERT_API
+   #include "certfilefactory.h"  // pvxs-cms/src/common/
+   #include "configstd.h"        // pvxs-cms/src/authn/std/
 
+   auto config = cms::auth::ConfigStd::fromEnv();
    const std::string keychain = config.tls_keychain_file;
-   const std::string pwd      = config.getKeychainPassword();
+   const std::string pwd = config.getKeychainPassword();
 
    std::shared_ptr<cms::cert::KeyPair> key_pair;
    try {
-       // Try to load an existing key pair from the keychain file.
+       // Reuse the key pair the keychain file already holds.
        key_pair = cms::cert::IdFileFactory::create(keychain, pwd)->getKeyFromFile();
    } catch (const std::exception &) {
-       // No key pair yet — generate a fresh RSA key pair.
+       // There is no keychain file yet: generate an RSA key pair.
        key_pair = cms::cert::IdFileFactory::createKeyPair();
    }
-   // key_pair->public_key  — PEM-encoded public key
-   // key_pair->private_key — PEM-encoded private key (keep secret)
+   // key_pair->public_key : the public key, PEM encoded
+   // key_pair->pkey       : the key pair, for OpenSSL
 
 2. Build and submit the CCR
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use the authenticator framework to build and submit the CCR.  The
-``Auth::processCertificateCreationRequest`` member does the PVAccess
-RPC to PVACMS and returns the PEM bundle:
+Decide which certificate authority to accept before you send anything.
+``resolveExpectedIssuerId()`` takes the authority named first in
+``EPICS_PVA_AUTH_ISSUER``, which must be the whole Issuer SKID for an
+authority the keychain does not hold, or else the authority the keychain
+holds, and throws when there is neither.  Then build the request and
+send it.  ``Auth::processCertificateCreationRequest()`` makes the
+PVAccess RPC to PVACMS and returns the renewal deadline and the PEM
+bundle:
 
 .. code-block:: c++
 
-   #include "auth.h"           // pvxs-cms/src/authn/
-   #include "ccrmanager.h"
+   #include "authnstd.h"         // pvxs-cms/src/authn/std/
 
-   // credentials carries name, org, not_before, not_after, etc.
-   auto ccr = authenticator.createCertCreationRequest(
-       credentials, key_pair, cert_usage, config);
+   cms::auth::AuthNStd authenticator;
+   const uint16_t cert_usage = cms::ssl::kForClient;
 
-   // cert_pv_prefix — the PVACMS PV prefix (default "CERT")
-   // issuer_id      — 8-hex-char issuer SKID (empty = broadcast to any)
-   // timeout        — seconds to wait for a response
-   time_t renew_by{};
+   const auto held = cms::auth::readKeychainOrNothing(keychain, pwd);
+   const auto expected_issuer = cms::auth::resolveExpectedIssuerId(config.mintingIssuerId(), held);
+
+   // The credentials carry the subject and the requested validity.
+   const auto credentials = authenticator.getCredentials(config, true);
+   const auto ccr = authenticator.createCertCreationRequest(credentials, key_pair, cert_usage, config);
+
+   time_t renew_by;
    std::string pem_bundle;
-   std::tie(renew_by, pem_bundle) =
-       cms::auth::CCRManager::createCertificate(
-           ccr, config.getCertPvPrefix(), config.issuer_id,
-           config.getRequestTimeout());
+   std::tie(renew_by, pem_bundle) = authenticator.processCertificateCreationRequest(
+       ccr, config.getCertPvPrefix(), config.mintingIssuerId(), config.getRequestTimeout(),
+       key_pair, held, expected_issuer);
 
-``pem_bundle`` is an empty string when PVACMS places the certificate in
-``PENDING_APPROVAL`` and the operator has not yet approved it.  Poll the
-status PV (see below) and retry once the certificate is approved.
+PVACMS returns a certificate for every new request, whatever state it
+starts in: a certificate in ``PENDING_APPROVAL`` becomes usable when an
+administrator approves it.  ``pem_bundle`` is empty when the request
+renews a certificate that is due for renewal: PVACMS extends that
+certificate instead (see `Renewing a certificate`_).
 
 3. Write the P12 keychain file
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-When ``pem_bundle`` is non-empty, write all components into a PKCS#12
-file.  The ``IdFileFactory`` bundles the private key, the issued
-certificate, and the CA chain from the PEM bundle into one encrypted
-P12 file:
+When ``pem_bundle`` is non-empty, check that its certificate authority
+is the one you accepted, then write the private key, the certificate
+and the chain into one PKCS#12 file protected by the keychain password.
+An existing file is first renamed to ``<name>.<yymmddHHMM>.p12``, and
+the new file is readable and writable by its owner only:
 
 .. code-block:: c++
 
-   // password-protect the keychain file
-   const std::string p12_password = "my_password";
+   #include <iostream>
+   #include "certrequestid.h"    // pvxs-cms/src/common/
 
-   // Create an IdFileFactory with the key pair, the PEM bundle,
-   // and (optionally) null for any intermediates already in the bundle.
-   auto file_factory = cms::cert::IdFileFactory::create(
-       keychain, p12_password,
-       key_pair,
-       nullptr,   // intermediate CA cert (nullptr = read from bundle)
-       nullptr,   // root CA cert          (nullptr = read from bundle)
-       pem_bundle);
+   if (!pem_bundle.empty()) {
+       // Refuse an authority other than the one accepted before the request.
+       cms::auth::verifyDeliveredIssuerId(cms::cert::certDataFromPem(pem_bundle), expected_issuer);
 
-   file_factory->writeIdentityFile();
-   std::cout << "Keychain written to: " << keychain << "\n";
+       cms::cert::IdFileFactory::create(keychain, pwd, key_pair,
+                                        nullptr,  // certificate: the first one in pem_bundle
+                                        nullptr,  // chain: the rest of pem_bundle
+                                        pem_bundle)
+           ->writeIdentityFile();
+       std::cout << "Keychain written to: " << keychain << "\n";
+   }
 
 The resulting P12 file contains:
 
-- ``pkcs8ShroudedKeyBag`` — the private key, encrypted with the password;
-- ``certBag`` — the end-entity certificate;
-- one or more additional ``certBag`` entries — the CA chain up to and
+- ``pkcs8ShroudedKeyBag``: the private key, encrypted with the password;
+- ``certBag``: the end-entity certificate;
+- one or more additional ``certBag`` entries: the CA chain up to and
   including the root CA.
 
-See the PKCS#12 Keychain Profile in :doc:`/protocol-spec/spva` (§4.1)
-for the full bag-level layout, required X.509 extensions, and OpenSSL
-commands for manual certificate creation.
+This replaces the trust anchors the file held; ``getCertificate()`` keeps
+them.  See the PKCS#12 Keychain Profile, section 4.1.1 of
+:doc:`/protocol-spec/spva`, for the full bag-level layout, and section
+4.2 for the required X.509 extensions.
 
 To set a password from code rather than from an environment variable,
 use the EXPERT API method ``setKeychainPassword()`` on the config object
@@ -297,10 +348,11 @@ use the EXPERT API method ``setKeychainPassword()`` on the config object
 
 .. code-block:: c++
 
+   #define PVXS_ENABLE_EXPERT_API
    #include <pvxs/client.h>
 
    auto conf = pvxs::client::Config::fromEnv();
-   conf.setKeychainPassword("my_password");   // overrides env file
+   conf.setKeychainPassword("my_password");   // replaces the password from EPICS_PVA_TLS_KEYCHAIN
 
 4. Verify the written keychain
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -309,68 +361,66 @@ After writing, read back and log the certificate details for confirmation:
 
 .. code-block:: c++
 
+   #include "certstatusfactory.h"  // pvxs-cms/src/common/
+
    auto cert_data =
-       cms::cert::IdFileFactory::create(keychain, p12_password)
+       cms::cert::IdFileFactory::create(keychain, pwd)
            ->getCertDataFromFile();
 
    const auto serial   = cms::cert::CertStatusFactory::getSerialNumber(cert_data.cert);
    const auto issuer   = cms::cert::CertStatus::getIssuerId(cert_data.cert_auth_chain);
    std::cout << "Certificate ID: " << cms::cert::getCertId(issuer, serial) << "\n";
 
-Renewing from ``PENDING_RENEWAL`` or after ``renewal_due``
-----------------------------------------------------------
+Renewing a certificate
+----------------------
 
-The cert-status PV includes two renewal-related fields:
+A certificate can carry a renewal deadline, ``renew_by``, before its
+expiry.  A Kerberos certificate's deadline is the end of the ticket it
+was issued against.  The status PV publishes the deadline, which equals
+the expiry when there is no earlier one, and two signals:
 
-- ``renewal_due`` (``Bool``) — advisory hint set once ``now >= renew_by``.
-  The certificate status remains ``VALID`` while this flag is true.
-  The holder **should** renew proactively.
-- ``PENDING_RENEWAL`` — the ``status`` field value reached when the
-  renewal deadline has passed and no renewal was received.  The
-  certificate becomes ``SUSPENDED``; TLS connections are held.
+- ``renewal_due`` (``Bool``) is ``true`` in status updates published as
+  ``renew_by`` approaches.  The status stays ``VALID``; renew then.
+- Once ``renew_by`` passes without a renewal, the status becomes
+  ``PENDING_RENEWAL``.  pvxs treats it as unknown: TLS connections the
+  holder already has stay open, and new ones wait until the status is
+  ``VALID`` again.
 
-Renewing when ``renewal_due`` is true (proactive renewal)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-When a client observes ``renewal_due = true`` in a cert-status update,
-it should submit a new CCR immediately.  Because the certificate is still
-``VALID``, no special transport handling is required:
+To renew, send a certificate creation request for the same subject, as
+in step 2.  PVACMS extends the existing certificate: the serial number
+stays the same, the status returns to ``VALID``, and ``renew_by`` moves
+to the new deadline, no later than the certificate's expiry.  The reply
+carries no ``cert``, and the keychain stays as it is.  TLS connections
+that were waiting proceed once the status is ``VALID`` again.
+``getCertificate()`` sends the request:
 
 .. code-block:: c++
 
-   // Subscribe to your own cert-status PV.
-   // When renewal_due becomes true, call your certificate acquisition
-   // function again with the same key pair and config.
-   auto cert_data = getCertificate(
+   bool retrieved_credentials{false};
+   const auto renewed = cms::auth::getCertificate(
        retrieved_credentials, config, cert_usage, authenticator,
-       tls_keychain_file, tls_keychain_pwd, daemon_mode);
+       keychain, pwd, false);
 
-The ``authnxxx -D`` (daemon) mode handles this automatically: the
-authenticator subscribes to its own cert-status PV and calls
-``getCertificate`` whenever ``renewal_due`` flips to true.
+The ``authnxxx -D`` (daemon) mode renews this way.  The daemon
+subscribes to the certificate's status PV, requests again when
+``renewal_due`` is ``true``, and requests a new certificate when the
+status is ``REVOKED`` or ``EXPIRED``.  It suits certificates with a
+renewal deadline before their expiry, such as Kerberos certificates: for
+any other, it exits with status 15.  It also serves
+``<prefix>:CONFIG:<issuer>:<skid>``, where ``<skid>`` is the first eight
+digits of the certificate's SKID: the PV in the certificate's
+configuration URI extension.
 
-Renewing from ``PENDING_RENEWAL`` (past-due renewal)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-When the certificate is in ``PENDING_RENEWAL``, the authenticator helper
-tools automatically disable TLS for the renewal request:
+The authenticators first try each request over TLS when the keychain
+holds a trust anchor, and send it over plain TCP when it holds none or
+the TLS request fails.  From your own code, a client with
+``tls_disabled`` set uses plain TCP:
 
 .. code-block:: c++
 
-   // The ccrmanager.cpp sets tls_disabled = true on its inner client
-   // before sending the CCR when the certificate is already PENDING_RENEWAL.
-   // This ensures the renewal RPC goes over plain TCP even though the
-   // certificate's secure context is SUSPENDED.
-   //
-   // If driving the flow from code, disable TLS explicitly on the client
-   // config before sending the CCR:
    auto client_conf = pvxs::client::Config::fromEnv();
    client_conf.tls_disabled = true;
    auto client = client_conf.build();
-   // ... then submit the CCR using this plain-TCP client.
-
-After renewal, PVACMS updates the existing cert-status to ``VALID``, and
-connections that were holding in the SUSPENDED class resume automatically.
 
 Querying certificate status
 ----------------------------
@@ -384,10 +434,9 @@ from the certificate's issuer SKID and serial number:
 
 where ``<prefix>`` defaults to ``CERT``.
 
-Most of the time you do not use TLS when talking to PVACMS for status
-queries.  PVACMS operates without client certificates on the status
-channel so that clients can query status even before they have obtained
-their own certificate.
+pvxs reads certificate status over plain TCP, with a client of its own.
+The default PVACMS access security file lets anyone read a status PV,
+with or without a certificate.
 
 Getting status from any responding PVACMS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -396,14 +445,14 @@ Getting status from any responding PVACMS
 
 .. code-block:: c++
 
+   #include <iostream>
    #include <pvxs/client.h>
 
-   // Plain-TCP client (no keychain) for status queries.
    auto client = pvxs::client::Config::fromEnv().build();
 
    const std::string cert_id = "27975e6b:07246297371190731775";
    auto val = client.get("CERT:STATUS:" + cert_id).exec()->wait(5.0);
-   std::cout << val["status"] << "\n";  // e.g. "VALID"
+   std::cout << val["state"].as<std::string>() << "\n";  // for example VALID
 
 **Python (P4P)**
 
@@ -411,10 +460,9 @@ Getting status from any responding PVACMS
 
    from p4p.client.thread import Context
 
-   # No keychain — plain TCP to PVACMS.
    ctxt = Context('pva', useenv=True)
    val = ctxt.get('CERT:STATUS:27975e6b:07246297371190731775')
-   print(val['status'])   # e.g. "VALID"
+   print(val.raw['state'])   # for example VALID
    ctxt.close()
 
 Monitor for changes (useful when waiting for ``PENDING_APPROVAL``
@@ -428,7 +476,7 @@ to become ``VALID``):
    ctxt = Context('pva')
    sub = ctxt.monitor(
        'CERT:STATUS:27975e6b:07246297371190731775',
-       lambda v: print('status:', v['status']))
+       lambda v: print('status:', v.raw['state']))
    time.sleep(30)
    sub.close()
    ctxt.close()
@@ -450,7 +498,7 @@ to become ``VALID``):
 Getting status from a specific authority
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-To target a specific PVACMS (e.g., the one that issued your certificate),
+To target a specific PVACMS (for example, the one that issued your certificate),
 set ``EPICS_PVA_ADDR_LIST`` in the environment before starting, or pass it
 programmatically.
 
@@ -459,7 +507,7 @@ programmatically.
 .. code-block:: c++
 
    auto conf = pvxs::client::Config::fromEnv();
-   conf.addressList  = "pvacms.site.example.com";
+   conf.addressList  = {"pvacms.site.example.com"};
    conf.autoAddrList = false;
    auto client = conf.build();
 
@@ -477,7 +525,7 @@ programmatically.
        'EPICS_PVA_AUTO_ADDR_LIST': 'NO',
    }, useenv=False)
    val = ctxt.get('CERT:STATUS:27975e6b:07246297371190731775')
-   print(val['status'])
+   print(val.raw['state'])
    ctxt.close()
 
 **Java (Phoebus core-pva)**
@@ -494,20 +542,20 @@ programmatically.
        System.out.println(ch.read("").get(5, TimeUnit.SECONDS));
    }
 
-Communicating with a PVACMS that uses a different cert prefix
---------------------------------------------------------------
+Communicating with a PVACMS that uses a different PV prefix
+-----------------------------------------------------------
 
 By default, PVACMS uses the prefix ``CERT``.  A site may run a PVACMS with a
-non-default prefix (see the PVACMS ``--cert-pv-prefix`` option and the
-``EPICS_PVA[S]_CERT_PV_PREFIX`` environment variables in the PVACMS
-configuration below).
+non-default prefix, set with the PVACMS ``--cert-pv-prefix`` option or
+``EPICS_PVAS_CERT_PV_PREFIX`` (see :ref:`pvacms_configuration`).
 
-Clients and servers do **not** need to be told the prefix.  The status PV name
-is carried inside each certificate as an extension and is read directly from the
-certificate at connection time; there is no client- or server-side prefix
-configuration.  Whatever prefix a PVACMS was configured with is baked into the
-certificates it issues, so a peer always contacts the correct status PV
-automatically.
+Status monitoring needs no prefix: the status PV name is carried inside each
+certificate as an extension, and pvxs reads it from the certificate at
+connection time.  The authenticators need the prefix to reach
+``<prefix>:CREATE``: set ``EPICS_PVA_CERT_PV_PREFIX`` or pass
+``--cert-pv-prefix``.  ``pvxcert`` takes ``--cert-pv-prefix <prefix>:STATUS:``
+for a certificate identifier and ``--cert-list-pv-prefix <prefix>`` for
+listings.
 
 To read a certificate's status PV explicitly, use the status-PV URI stored in
 the certificate rather than reconstructing it from a prefix.
@@ -523,25 +571,28 @@ with ``pvxs-cms``.
 Certificate validity defaults (PVACMS configuration)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-PVACMS supplies default validity periods for issued certificates per
-usage class:
+PVACMS keeps the validity a request asks for.  It applies a default,
+per usage, when the request asks for none (``not_after`` is ``0``) or
+when ``EPICS_PVACMS_DISALLOW_CUSTOM_DURATION``, or its ``_CLIENT_``,
+``_SERVER_`` or ``_IOC_`` form, is true:
 
-- ``EPICS_PVACMS_CERT_VALIDITY`` — default validity for all certificate
-  usages unless a usage-specific setting overrides it.
-- ``EPICS_PVACMS_CERT_VALIDITY_CLIENT`` — maximum validity for CLIENT
+- ``EPICS_PVACMS_CERT_VALIDITY``: default validity for all certificate
+  usages, ``6M`` unless set.
+- ``EPICS_PVACMS_CERT_VALIDITY_CLIENT``: default validity for client
   certificates.
-- ``EPICS_PVACMS_CERT_VALIDITY_SERVER`` — maximum validity for SERVER
+- ``EPICS_PVACMS_CERT_VALIDITY_SERVER``: default validity for server
   certificates.
-- ``EPICS_PVACMS_CERT_VALIDITY_IOC`` — maximum validity for IOC
+- ``EPICS_PVACMS_CERT_VALIDITY_IOC``: default validity for IOC
   certificates.
 
 These settings accept :ref:`duration_strings`; a plain number means
-minutes.
+minutes.  No certificate outlives the certificate authority that issues
+it: PVACMS shortens the validity to end with the authority's.
 
 Cert-status freshness (PVACMS configuration)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- ``EPICS_PVACMS_CERT_STATUS_VALIDITY_MINS`` — number of minutes a
+- ``EPICS_PVACMS_CERT_STATUS_VALIDITY_MINS``: number of minutes a
   PVACMS-issued cert-status response remains valid before clients must
   treat it as stale.  Default 30 minutes.  Despite the ``_MINS`` suffix
   this setting accepts :ref:`duration_strings`.
@@ -551,19 +602,21 @@ Approval-bypass (issuance directly to ``VALID`` / ``PENDING``)
 
 The protocol allows a CCR to issue directly into the post-approval state
 set without passing through ``PENDING_APPROVAL``.  PVACMS selects this
-path when either condition holds (source:
-``pvxs-cms/src/pvacms/pvacms.cpp:1815-1829``):
+path when any of these conditions holds:
 
-1. The CCR's authenticator is non-default (Kerberos, LDAP, …) and its
-   ``verifier`` validates successfully — the authenticator's own verifier
+1. The CCR's authenticator is not ``std`` (Kerberos or LDAP) and its
+   verifier accepts the request: the authenticator's own check
    substitutes for administrator approval.
-2. The CCR's authenticator is the default ``std`` authenticator and the
-   matching site policy ``cert_<usage>_require_approval``
-   (one of ``cert_ioc_require_approval``,
-   ``cert_client_require_approval``, ``cert_server_require_approval``)
-   is false.
+2. The CCR's authenticator is ``std`` and approval is not required for
+   its usage: ``EPICS_PVACMS_REQUIRE_CLIENT_APPROVAL``,
+   ``EPICS_PVACMS_REQUIRE_SERVER_APPROVAL`` and
+   ``EPICS_PVACMS_REQUIRE_IOC_APPROVAL`` cover client, server and IOC
+   certificates, and ``EPICS_PVACMS_REQUIRE_APPROVAL`` sets all three.
+   An IOC certificate skips approval when any of the three is false.
+3. The CCR's authenticator is ``std`` and the most recent certificate
+   with the same subject was approved (see :ref:`authnstd_prior_approval`).
 
-In both cases, the cert-status the client first observes is whichever
+In each case, the cert-status the client first observes is whichever
 time-based status the cryptographic clock dictates at issuance:
 ``PENDING`` if ``now < notBefore``, ``VALID`` if
 ``notBefore ≤ now < notAfter``, or (in the degenerate case of a
@@ -572,21 +625,26 @@ backdated short-lived certificate) ``EXPIRED`` if ``now ≥ notAfter``.
 PVACMS Certificate Authority operations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-On every approved CCR, PVACMS performs the following CA operations:
+For each CCR it accepts, PVACMS performs the following CA operations:
 
 1. Verify the requesting principal's identity via the CCR's
-   ``verifier`` (authenticator-specific).
-2. Generate a fresh certificate serial number (typically a 128-bit
-   random integer).
-3. Construct an X.509 certificate body matching the CCR's
-   ``name`` / ``organization`` / etc., with validity per site policy
-   (capped at the requested ``not_after`` and at the per-usage
-   ``EPICS_PVACMS_CERT_VALIDITY_*`` setting).
+   ``verifier``, for an authenticator other than ``std``.
+2. Generate a fresh certificate serial number: a 64-bit random integer.
+3. Construct an X.509 certificate body from the CCR's subject fields
+   (``name``, ``organization``, the organizational units and ``country``), with the validity described in
+   `Certificate validity defaults (PVACMS configuration)`_.
 4. Sign the certificate with PVACMS's CA private key.
 5. Insert the certificate's status entry into the PVACMS database with
    state ``VALID`` (or ``PENDING`` / ``PENDING_APPROVAL`` per the rules
    above).
-6. Return the PEM-encoded certificate to the client in the CCR response.
+6. Return the PEM-encoded certificate and its chain to the client in the
+   CCR response.
+
+A ``std`` request for a subject that already has a ``PENDING``,
+``PENDING_APPROVAL``, ``VALID`` or ``PENDING_RENEWAL`` certificate is
+refused with ``Duplicate Certificate Subject``.  A request that renews a
+certificate due for renewal extends that certificate instead of steps 2
+to 6 (see `Renewing a certificate`_).
 
 Authenticator-specific verification
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -594,17 +652,19 @@ Authenticator-specific verification
 The protocol spec defines the ``verifier`` payload for each
 authenticator.  The PVACMS-side verification logic is:
 
-- ``std`` — no verifier; PVACMS trusts the supplied
-  ``name``/``organization`` and gates issuance on the
-  ``cert_<usage>_require_approval`` site policy described above.
-- ``krb`` — PVACMS validates the GSS-API ``token`` against its
-  configured Kerberos service principal and verifies the ``mic``
-  over the CCR contents.  A successful verification substitutes for
-  administrator approval.
-- ``ldap`` — PVACMS validates the ``signature`` over the CCR
+- ``std``: no verifier; PVACMS trusts the supplied
+  ``name``/``organization`` and gates issuance on the approval
+  settings described above.
+- ``krb``: PVACMS accepts the Kerberos ``token`` with its service key
+  from the keytab, checks that the token's principal is the request's
+  ``name@organization`` and that the request names no organizational
+  unit or country, and verifies the ``mic`` over the public key.  The
+  end of the ticket becomes the renewal deadline.  A successful
+  verification substitutes for administrator approval.
+- ``ldap``: PVACMS validates the ``signature`` over the CCR
   contents against the public key registered in LDAP for the
   requesting principal.  A successful verification substitutes for
   administrator approval.
 
-For the full set of authenticator runtime options (Kerberos keytabs,
-LDAP base DN, etc.) see :doc:`/user-manual/pvacms`.
+For the full set of authenticator runtime options (Kerberos keytab and
+realm, LDAP host and port) see :doc:`/user-manual/pvacms`.

@@ -18,7 +18,7 @@ Secure PVAccess enhances EPICS access security with fine-grained control based o
 Authentication Modes
 ------------------------
 
-- ``Mutual`` (mTLS — mutual TLS): Both client and server present X.509 certificates and
+- ``Mutual`` (mutual TLS): Both client and server present X.509 certificates and
   authenticate each other during the TLS 1.3 handshake. The connection is fully
   encrypted and both identities are cryptographically verified. In SPVA access control,
   ``METHOD`` is ``x509``. This is the recommended mode for all production deployments.
@@ -26,8 +26,8 @@ Authentication Modes
   the client verifies the server but sends no client certificate. The channel is
   encrypted but only the server identity is authenticated. In SPVA, ``METHOD`` is
   ``ca`` or ``anonymous`` with ``PROTOCOL`` set to ``tls``.
-- ``Un-authenticated`` (legacy channel): Credentials supplied in the PVAccess
-  ``AUTHZ`` message over a plain TCP connection (no TLS). In SPVA, ``METHOD`` is
+- ``Un-authenticated`` (legacy channel): The client names its user and host in its
+  connection validation reply, over a plain TCP connection. In SPVA, ``METHOD`` is
   ``ca``. Backward-compatible with Classic Channel Access / legacy PVA clients.
 - ``Unknown`` (anonymous legacy): No credentials and no TLS. In SPVA, ``METHOD``
   is ``anonymous``.
@@ -46,19 +46,13 @@ Methods:
    :alt: Identity in PVAccess
    :align: center
 
-1. Optional ``AUTHZ`` message from client:
-
-.. code-block:: shell
-
-    AUTHZ method: ca
-    AUTHZ user: george
-    AUTHZ host: McInPro.level-n.com
-
-2. Server uses PeerInfo structure:
-
-- :ref:`peer_info`
-
-3. PeerInfo fields map to `asAddClient()` parameters ...
+1. The client's connection validation reply names the method. For ``ca`` it also carries
+   the client's ``user`` and ``host`` names, for example ``george`` and ``host.example.org``.
+2. The server records them: pvxs in ``ClientCredentials`` (:ref:`peer_credentials`),
+   pvAccessCPP in ``PeerInfo`` (:ref:`peer_info`).
+3. pvxs passes them to ``asAddClientIdentity()``, with ``METHOD`` ``ca`` or ``anonymous``,
+   ``PROTOCOL`` ``tcp``, and the client's network address as the host. pvAccessCPP passes
+   them to ``asAddClient()`` ...
 4. for authorization through the ``ACF`` definitions of ``UAG`` and ``ASG`` ...
 5. to control access to PVs
 
@@ -106,62 +100,74 @@ through the ACF definitions of ASGs ...
 What a programmer receives from the connection layer
 -----------------------------------------------------
 
-When a peer connects, pvxs delivers the authenticated identity to your
-server-side callback via
+When a peer connects, pvxs records its identity in a
 :doc:`pvxs::server::ClientCredentials </maintainer-docs/api-reference-pvxs-server-clientcredentials>`.
-The fields present depend on the authentication mode:
+Every operation carries it, as ``credentials()``. The fields present depend on the
+authentication mode:
 
 .. code-block:: c++
 
+   #include <iostream>
+
+   #include <pvxs/nt.h>
    #include <pvxs/server.h>
+   #include <pvxs/sharedpv.h>
 
-   auto serv = pvxs::server::Server::fromEnv();
+   int main() {
+       using namespace pvxs;
 
-   serv.addSource("mysrc",
-       pvxs::server::StaticSource::build()
-           .add("MY:PV", pvxs::server::SharedPV::buildMailbox())
-           .onOp([](std::unique_ptr<pvxs::server::ConnectOp> &&op) {
-               // op->credentials() is populated before onOp fires.
-               auto &creds = op->credentials();
-               // creds.method   : "anonymous", "ca", or "x509"
-               // creds.account  : username (ca/x509 modes)
-               // creds.host     : peer network address
-               // creds.isTLS    : true when the connection is over TLS
-               // creds.roles()  : group memberships resolved by pvxs
-               op->connect(pvxs::nt::NTScalar{pvxs::TypeCode::Float64}.create());
-           }));
+       auto pv(server::SharedPV::buildMailbox());
+       pv.onPut([](server::SharedPV& pv, std::unique_ptr<server::ExecOp>&& op, Value&& value) {
+           const auto& cred = op->credentials();
+           // cred->method    : "anonymous", "ca" or "x509"
+           // cred->account   : the user name the client sent, or the certificate's CN for x509
+           // cred->authority : for x509, the CN of each certificate authority in the chain, root first, one per line
+           // cred->subject   : for x509, the certificate subject as key and value pairs
+           // cred->peer      : the client's address
+           // cred->isTLS     : true when the connection uses TLS
+           // cred->roles()   : the account's groups on this host
+           std::cout << cred->method << " " << cred->account << " from " << cred->peer << "\n";
+           pv.post(value);
+           op->reply();
+       });
+       pv.open(nt::NTScalar{TypeCode::Float64}.create());
 
-In mTLS mode, ``creds.method == "x509"`` and ``creds.account`` is
-set to the CN from the peer's certificate.  ``creds.isTLS == true``.
-In server-only TLS, ``creds.isTLS == true`` but ``creds.method`` is
-``"ca"`` or ``"anonymous"``.  In plain TCP, ``creds.isTLS == false``.
+       auto serv(server::Server::fromEnv());
+       serv.addPV("MY:PV", pv);
+       serv.run();
+   }
 
-The ``pvxs::server::ClientCredentials`` structure (see
-:ref:`peer_credentials` below) carries the ``authority`` field used in
-``AUTHORITY`` ACF rules.
+In mutual TLS, ``cred->method`` is ``"x509"``, ``cred->account`` is the CN from the
+peer's certificate, and ``cred->isTLS`` is ``true``. In server-only TLS, ``cred->isTLS``
+is ``true`` and ``cred->method`` is ``"ca"`` or ``"anonymous"``. Over plain TCP,
+``cred->isTLS`` is ``false``.
+
+The ``authority`` field (see :ref:`peer_credentials`) is what ``AUTHORITY`` ACF rules
+match.
 
 Configuring the authentication mode
 -------------------------------------
 
-The mode is driven by the keychain files present at startup:
+The keychain files present at startup decide the mode:
 
-- **Mutual TLS** — both ``EPICS_PVAS_TLS_KEYCHAIN`` and
-  ``EPICS_PVA_TLS_KEYCHAIN`` are set on their respective processes, and
-  the server sets ``client_cert=require`` in ``EPICS_PVAS_TLS_OPTIONS``.
-- **Server-only TLS** — only the server has a keychain; the server sets
-  ``client_cert=optional``; the client has only a trust-anchor keychain
-  (obtained via ``authnstd --trust-anchor``).
-- **Plain TCP** — neither side has a keychain.
+- **Mutual TLS**: both the server and the client have a keychain holding a certificate.
+  A server asks every TLS client for a certificate and verifies any it is given.
+- **Server-only TLS**: the server has a keychain holding a certificate, and the client's
+  keychain holds only a trust anchor (obtained with
+  ``authnstd --trust-anchor --issuer <Issuer SKID>``).
+- **Plain TCP**: the client has no keychain, or the server has none.
+
+A server accepts TLS clients that present no certificate, unless ``EPICS_PVAS_TLS_OPTIONS``
+contains ``client_cert=require``:
 
 .. code-block:: shell
 
-   ## Mutual TLS server
+   ## TLS server that also accepts clients without a certificate
+   export EPICS_PVAS_TLS_KEYCHAIN=/path/to/server.p12
+
+   ## TLS server that refuses TLS clients without a certificate
    export EPICS_PVAS_TLS_KEYCHAIN=/path/to/server.p12
    export EPICS_PVAS_TLS_OPTIONS="client_cert=require"
-
-   ## Server-only TLS server
-   export EPICS_PVAS_TLS_KEYCHAIN=/path/to/server.p12
-   export EPICS_PVAS_TLS_OPTIONS="client_cert=optional"
 
 .. _site_authenticators:
 
@@ -199,12 +205,12 @@ TYPE ``0`` - Basic Credentials
   - C: Country
 
     - Commandline flag: ``-c`` ``--country``
-    - Locale (not reliable)
-    - Default = "US"
+    - Default ``US``
 
 - No verification performed
-- Certificates start in ``PENDING_APPROVAL`` state
-- Requires administrator approval
+- Certificates start in ``PENDING_APPROVAL`` and need an administrator's approval, unless
+  PVACMS does not require approval for their usage (see :ref:`pvacms_configuration`) or they
+  inherit an earlier approval (see :ref:`authnstd_prior_approval`)
 
 .. _pvacms_type_1_auth_methods:
 
@@ -228,65 +234,80 @@ TYPE ``2`` - Source Verifiable Tokens
 - :ref:`pvacms` uses method-specific libraries for verification
 
 
-Common Environment Variables for all Authenticators
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Environment variables for authenticators
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-**Configuration options for Standard Authenticator**
+``authnstd`` reads all of the following variables. ``authnldap`` reads all but the
+organizational unit and country. ``authnkrb`` takes the subject from the Kerberos ticket, so it
+ignores the name, organization, organizational unit and country.
 
-+--------------------------------------------+------------------------------------+-----------------------------------------------------------------------+
-| Name                                       | Keys and Values                    | Description                                                           |
-+============================================+====================================+=======================================================================+
-|| EPICS_PVA_AUTH_CERT_VALIDITY_MINS         || <duration string>                 || Requested certificate duration; see :ref:`duration_strings`.         |
-||                                           || e.g. ``30``, ``1d``, ``1y6M``     || A plain number means minutes.                                        |
-+--------------------------------------------+------------------------------------+-----------------------------------------------------------------------+
-|| EPICS_PVA_AUTH_NAME                       || {name to use}                     || Name to use in new certificates                                      |
-||                                           || e.g. ``archiver``                 ||                                                                      |
-+--------------------------------------------+  e.g. ``IOC1``                     ||                                                                      |
-|| EPICS_PVAS_AUTH_NAME                      || e.g. ``greg``                     ||                                                                      |
-||                                           ||                                   ||                                                                      |
-+--------------------------------------------+------------------------------------+-----------------------------------------------------------------------+
-|| EPICS_PVA_AUTH_ORGANIZATION               || {organization to use}             || Organization to use in new certificates                              |
-||                                           || e.g. ``site.epics.org``           ||                                                                      |
-+--------------------------------------------+  e.g. ``SLAC.STANFORD.EDU``        ||                                                                      |
-|| EPICS_PVAS_AUTH_ORGANIZATION              || e.g. ``KLYS:LI01:101``            ||                                                                      |
-||                                           || e.g. ``centos07``                 ||                                                                      |
-+--------------------------------------------+------------------------------------+-----------------------------------------------------------------------+
-|| EPICS_PVA_AUTH_ORGANIZATIONAL_UNIT        || {organization unit to use}        || Organization Unit to use in new certificates                         |
-||                                           || e.g. ``data center``              || Several units are separated by ``;``, read innermost first, so       |
-+--------------------------------------------+  e.g. ``ops``                      || ``staff;beamline`` means staff sits inside beamline.  See            |
-|| EPICS_PVAS_AUTH_ORGANIZATIONAL_UNIT       || e.g. ``prod``                     || "Naming a unit inside another unit" below.                           |
-||                                           || e.g. ``staff;beamline``           ||                                                                      |
-+--------------------------------------------+------------------------------------+-----------------------------------------------------------------------+
-|| EPICS_PVA_AUTH_COUNTRY                    || {country to use}                  || Country to use in new certificates.                                  |
-||                                           || e.g. ``US``                       || Must be a two digit country code                                     |
-+--------------------------------------------+  e.g. ``CA``                       ||                                                                      |
-|| EPICS_PVAS_AUTH_COUNTRY                   ||                                   ||                                                                      |
-||                                           ||                                   ||                                                                      |
-+--------------------------------------------+------------------------------------+-----------------------------------------------------------------------+
-|| EPICS_PVA_AUTH_ISSUER                     || {issuer of cert. mgmt. service}   || The issuer ID to contact for any certificate operation.              |
-||                                           || e.g. ``f0a9e1b8``                 || Must be am 8 character SKID                                          |
-+--------------------------------------------+                                    ||                                                                      |
-|| EPICS_PVAS_AUTH_ISSUER                    ||                                   || If there are PVACMS's from different certificate authorities         |
-||                                           ||                                   || on the network, this allows you to specify the one you want          |
-+--------------------------------------------+------------------------------------+-----------------------------------------------------------------------+
-|| EPICS_PVA_CERT_PV_PREFIX                  || {certificate mgnt. prefix}        || Specify the prefix for the PVACMS PV to contact for new certificates |
-||                                           || e.g. ``SLAC_CERTS``               || default ``CERT``                                                     |
-+--------------------------------------------+                                    ||                                                                      |
-|| EPICS_PVAS_CERT_PV_PREFIX                 ||                                   ||                                                                      |
-||                                           ||                                   ||                                                                      |
-+--------------------------------------------+------------------------------------+-----------------------------------------------------------------------+
+For the name, organization, organizational unit and country, a server certificate takes the
+``EPICS_PVAS_AUTH_*`` value when it is set and the ``EPICS_PVA_AUTH_*`` value otherwise; client
+and IOC certificates take the ``EPICS_PVA_AUTH_*`` value. For the issuer and the status request,
+every certificate takes the ``EPICS_PVA_AUTH_*`` value when it is set and the
+``EPICS_PVAS_AUTH_*`` value otherwise.
+
+.. list-table::
+   :widths: 30 22 48
+   :header-rows: 1
+
+   * - Variable
+     - Value
+     - Meaning
+   * - ``EPICS_PVA_AUTH_CERT_VALIDITY_MINS``
+     - A duration, for example ``30``, ``1d`` or ``1y6M``
+     - Requested certificate validity; see :ref:`duration_strings`. A plain number means
+       minutes. When it is unset, PVACMS applies its default.
+   * - ``EPICS_PVA_AUTH_NAME``, ``EPICS_PVAS_AUTH_NAME``
+     - For example ``archiver``, ``IOC1``, ``greg``
+     - Common name (CN). Default: the logged-in user name.
+   * - ``EPICS_PVA_AUTH_ORGANIZATION``, ``EPICS_PVAS_AUTH_ORGANIZATION``
+     - For example ``SLAC.STANFORD.EDU``, ``KLYS:LI01:101``
+     - Organization (O). Default: the host name.
+   * - ``EPICS_PVA_AUTH_ORGANIZATIONAL_UNIT``, ``EPICS_PVAS_AUTH_ORGANIZATIONAL_UNIT``
+     - For example ``ops``, ``staff;beamline``
+     - Organizational units (OU), separated by ``;`` and read innermost first, so
+       ``staff;beamline`` means staff sits inside beamline. See
+       :ref:`naming a unit inside another unit <nested_organizational_units>`. Default: none.
+   * - ``EPICS_PVA_AUTH_COUNTRY``, ``EPICS_PVAS_AUTH_COUNTRY``
+     - For example ``US``, ``CA``
+     - Country (C): a two-letter country code. Default ``US``.
+   * - ``EPICS_PVA_AUTH_ISSUER``, ``EPICS_PVAS_AUTH_ISSUER``
+     - Issuer SKIDs, separated by spaces or commas
+     - The certificate authorities to use; the first one issues the certificate. Write each
+       as the ``Issuer SKID`` that PVACMS prints at start-up: at least eight hexadecimal
+       digits, and all 40 for an authority the keychain does not already hold. A first
+       request needs it, unless the keychain already holds the authority. ``--issuer``
+       replaces it.
+   * - ``EPICS_PVA_AUTH_NO_STATUS``, ``EPICS_PVAS_AUTH_NO_STATUS``
+     - ``YES``
+     - Ask for a certificate without status monitoring, as ``--no-status`` does. PVACMS can
+       be configured to ignore the request.
+   * - ``EPICS_PVA_CERT_PV_PREFIX``
+     - A prefix, default ``CERT``
+     - The prefix of the PVACMS PVs to contact, for every certificate usage.
+       ``--cert-pv-prefix`` replaces it.
+
+A client certificate goes to the keychain that ``EPICS_PVA_TLS_KEYCHAIN`` names. A server or
+IOC certificate goes to the one that ``EPICS_PVAS_TLS_KEYCHAIN`` names, or
+``EPICS_PVA_TLS_KEYCHAIN`` when that is unset. Either may end with ``;`` and the keychain
+password. The defaults are ``client.p12`` and ``server.p12`` in ``${XDG_CONFIG_HOME}/pva/1.5/``.
 
 Included Reference Authenticators
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-PVXS provides three reference authenticator implementations:
+pvxs-cms provides three reference authenticator implementations:
 
 - ``authnstd`` : Standard Authenticator - unverified credentials, TYPE ``0``
-- ``authnkrb`` : Kerberos Authenticator - Kerberos credentials verified by the KDC, TYPE ``2``
+- ``authnkrb`` : Kerberos Authenticator - a Kerberos ticket, which PVACMS checks, TYPE ``2``
 - ``authnldap``: LDAP Authenticator - LDAP directory login for identity verification, TYPE ``2``
 
-authstd Configuration and Usage
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``authnkrb`` and ``authnldap``, and their checks in PVACMS, are built only when
+``PVXS_ENABLE_KRB_AUTH`` or ``PVXS_ENABLE_LDAP_AUTH`` is ``YES`` in the pvxs-cms build
+configuration, for example in ``CONFIG_SITE.local``.
+
+``authnstd`` configuration and usage
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``authnstd`` is a TYPE ``0`` authenticator using explicitly specified, unverified credentials.
 
@@ -294,48 +315,47 @@ authstd Configuration and Usage
 - ``O``: hostname or IP address, overridden by ``-o``/``--organization`` or ``EPICS_PVA_AUTH_ORGANIZATION``/``EPICS_PVAS_AUTH_ORGANIZATION``
 - ``OU``: not set by default, overridden by ``--ou`` or ``EPICS_PVA_AUTH_ORGANIZATIONAL_UNIT``/``EPICS_PVAS_AUTH_ORGANIZATIONAL_UNIT``.
   A certificate may name more than one, innermost first: see :ref:`naming a unit inside another unit <nested_organizational_units>`
-- ``C``: local country code, overridden by ``-c``/``--country`` or ``EPICS_PVA_AUTH_COUNTRY``/``EPICS_PVAS_AUTH_COUNTRY``
+- ``C``: ``US``, overridden by ``-c``/``--country`` or ``EPICS_PVA_AUTH_COUNTRY``/``EPICS_PVAS_AUTH_COUNTRY``
 
 .. _authnstd_prior_approval:
 
 **Prior-approval inheritance**
 
 Because ``authnstd`` carries no cryptographic identity proof, PVACMS cannot verify the
-caller's identity independently. When PVACMS is configured to require administrator
-approval for a certificate type, a fresh CCR from ``authnstd`` initially lands in
-``PENDING_APPROVAL``.
+caller's identity independently. When PVACMS requires administrator approval for the
+certificate's usage, a new certificate from ``authnstd`` starts in ``PENDING_APPROVAL``.
 
-However, PVACMS checks the database for the most recent certificate whose subject
-(CN, O, OU, C) exactly matches the incoming request and reads its ``approved`` flag. If
-a prior certificate for the same subject was previously approved by an administrator,
-the new certificate inherits that approval and moves directly to ``VALID`` — no
-administrator intervention is needed again.
+PVACMS skips that step when the most recently updated certificate with exactly the same subject
+(CN, O, the organizational units in order, and C) is approved: the new certificate starts
+``VALID``. A certificate counts as approved when an administrator approved it, when it inherited
+an approval this way, or when PVACMS did not require approval for it. Revoking or denying a
+certificate withdraws its approval, so the next request waits for an administrator again. The
+public key plays no part in the match.
 
 This means:
 
-- First issuance for a new subject → ``PENDING_APPROVAL`` (admin must approve once)
-- Subsequent requests with the same subject → automatically ``VALID``, inheriting
-  the earlier approval
+- First request for a new subject: ``PENDING_APPROVAL``, and an administrator approves it once
+- A later request for the same subject, once the earlier certificate has expired: ``VALID``,
+  inheriting the earlier approval
 
-The match is purely on subject fields; a different public key (different SKID) for the
-same subject still inherits the prior approval. If the prior certificate was **denied**
-(``approved = 0``), the new request is also denied automatically.
+While a certificate for the subject is ``PENDING``, ``PENDING_APPROVAL``, ``VALID`` or
+``PENDING_RENEWAL``, PVACMS refuses another ``authnstd`` request for that subject with
+``Duplicate Certificate Subject``, unless the certificate is due for renewal: the request then
+renews it (see :ref:`cert_management`).
 
 **usage**
 
-Uses the standard ``EPICS_PVA_TLS_<name>`` environment variables to determine the keychain location (with an optional ``;password`` postfix).
-
-.. code-block:: shell
+.. code-block:: text
 
     authnstd - Secure PVAccess Standard Authenticator
 
-    Generates client, server, or ioc certificates based on the Standard Authenticator.
+    Generates client, server, or ioc certificates based on the Standard Authenticator. 
     Uses specified parameters to create certificates that require administrator APPROVAL before becoming VALID.
 
     usage:
-      authnstd [options]                         Create certificate in PENDING_APPROVAL state
-      authnstd (-h | --help)                     Show this help message and exit
-      authnstd (-V | --version)                  Print version and exit
+      authnstd [options]                          Create certificate in PENDING_APPROVAL state
+      authnstd (-h | --help)                      Show this help message and exit
+      authnstd (-V | --version)                   Print version and exit
 
     options:
       (-u | --cert-usage) <usage>                Specify the certificate usage.  client|server|ioc.  Default `client`
@@ -345,19 +365,53 @@ Uses the standard ``EPICS_PVA_TLS_<name>`` environment variables to determine th
                                                  May be given more than once to name a nested unit.  Give the innermost
                                                  unit first: `--ou staff --ou beamline` means staff is inside beamline
       (-c | --country) <country>                 Specify country for the certificate. Default locale setting if detectable otherwise `US`
-      (-t | --time) <duration>                   Duration of the certificate. e.g. 30 or 1d or 1y3M2d4m
-            --cert-pv-prefix <cert_pv_prefix>     Specifies the pv prefix to use to contact PVACMS.  Default `CERT`
-            --force                               Force overwrite if certificate exists
-      (-a | --trust-anchor)                       Download Trust Anchor into keychain file.  Do not create a certificate
-      (-s | --no-status)                          Request that status checking not be required for this certificate
-      (-i | --issuer) <issuer_id>                 The issuer ID of the PVACMS service to contact.  If not specified (default) broadcast to any that are listening
-      (-v | --verbose)                            Verbose mode
-      (-d | --debug)                              Debug mode
+      (-t | --time) <minutes>                    Duration of the certificate in minutes.  e.g. 30 or 1d or 1y3M2d4m
+      (-D | --daemon)                            Start a daemon that re-requests a certificate on expiration`
+            --cert-pv-prefix <cert_pv_prefix>    Specifies the pv prefix to use to contact PVACMS.  Default `CERT`
+            --add-config-uri                     Add a config uri to the generated certificate
+            --force                              Force overwrite if certificate exists
+      (-a | --trust-anchor)                      Download Trust Anchors into keychain file.  Do not create a certificate
+                                                 Replaces the trust anchors the keychain holds with the issuers named
+      (-s | --no-status)                         Request that status checking not be required for this certificate
+      (-i | --issuer) <issuer_ids>               The issuer IDs of the PVACMS services to contact, given once as one list
+                                                 separated by whitespace or by a comma.  All four of these name the same two:
+                                                   --issuer "aaaa bbbb"      --issuer aaaa,bbbb
+                                                   EPICS_PVA_AUTH_ISSUER="aaaa bbbb"    EPICS_PVA_AUTH_ISSUER=aaaa,bbbb
+                                                 The first issuer named is asked to mint.  --issuer adds an authority to the
+                                                 keychain's trust anchors and never removes one; --trust-anchor replaces the
+                                                 whole set with the list named.  Naming more than one issuer only means
+                                                 something when trust is being established, which is --trust-anchor or a
+                                                 keychain that holds no trust anchor yet
+                                                 If not specified (default) broadcast to any that are listening
+      (-v | --verbose)                           Verbose mode
+      (-d | --debug)                             Debug mode
 
-The ``-t`` / ``--time`` value accepts :ref:`duration_strings`.
+The ``-t`` / ``--time`` value accepts :ref:`duration_strings`. The country defaults to ``US``.
+Without ``--force``, ``authnstd`` leaves a keychain that holds an unexpired certificate as it
+is. ``-D`` adds the configuration URI to the certificate and renews it (see
+:ref:`cert_management`); ``--add-config-uri``, which all three authenticators accept, has no
+effect.
 
+A request goes to the first issuer named. With no issuer named, it goes to any PVACMS that
+answers, and only when the keychain already holds the certificate authority: otherwise
+``authnstd`` refuses before sending anything. ``--trust-anchor`` with no issuer named exits
+with status 14. When the new certificate waits for approval, ``authnstd`` prints a certificate
+request identifier to send to the administrator (see :ref:`authnstd_tool`).
+
+``authnstd`` exits with status 0 on success and 255 when the request fails, as it does when no
+issuer is named. It exits with 10 for ``-V`` combined with another option, 13 for an unknown
+``-u`` value, 14 when ``--trust-anchor`` names no issuer or does not complete, 15 for a repeated
+``--ou`` value or one containing ``;``, and 16 when ``--issuer`` is given twice or its value is
+not a list of issuer identifiers.
 
 **Examples**
+
+The examples assume that ``EPICS_PVA_AUTH_ISSUER`` names the certificate authority, or that the
+keychain already holds it:
+
+.. code-block:: shell
+
+    export EPICS_PVA_AUTH_ISSUER=<Issuer SKID from the PVACMS banner>
 
 .. code-block:: shell
 
@@ -377,7 +431,7 @@ The ``-t`` / ``--time`` value accepts :ref:`duration_strings`.
 
 .. code-block:: shell
 
-    # create a ioc certificate for gateway1
+    # create an IOC certificate for gateway1
     authnstd -u ioc -n gateway1 -o bridge.ornl.gov --ou "Networking"
 
 
@@ -390,7 +444,8 @@ The ``-t`` / ``--time`` value accepts :ref:`duration_strings`.
 
 .. code-block:: shell
 
-    # Download the Trust Anchor into your keychain file for server-only authenticated connections
+    # Download the Trust Anchor into your keychain file for server-only authenticated connections.
+    # This always needs an issuer named, here by EPICS_PVA_AUTH_ISSUER.
     authnstd --trust-anchor
 
 .. _nested_organizational_units:
@@ -441,102 +496,110 @@ innermost first:
 
     export EPICS_PVA_AUTH_ORGANIZATIONAL_UNIT="staff;beamline"
 
-A unit name containing a ``;`` cannot be expressed that way, and is refused rather than guessed
-at.  Use the repeatable command line option, which places no restriction on the value.
+A unit name containing a ``;`` cannot be expressed that way, and ``--ou`` refuses it too.
 
 
 **Setup of standard authenticator in Docker Container for testing**
 
-Source: ``/examples/docker/spva_std``
+Source: ``example/docker/spva_std`` in pvxs-cms
 
-- users (unix)
+- users (unix), each with password "secret"
 
   - ``pvacms`` - service
-  - ``admin`` - principal with password "secret" (includes a configured PVACMS administrator certificate)
-  - ``softioc`` - service principal with password "secret"
-  - ``client`` - principal with password "secret"
+  - ``admin`` - includes a configured PVACMS administrator certificate
+  - ``softioc``
+  - ``client``
 
 - services
 
   - PVACMS
 
 
-authkrb Configuration and Usage
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``authnkrb`` configuration and usage
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``authnkrb`` is a TYPE ``2`` authenticator. Certificates are generated from a Kerberos ticket obtained via ``kinit``.
+``authnkrb`` is a TYPE ``2`` authenticator. It takes the subject from the Kerberos ticket that
+``kinit`` obtains:
 
 .. code-block:: shell
 
     kinit -l 24h greg@SLAC.STANFORD.EDU
 
-- ``CN``: Kerberos username
-- ``O``: Kerberos realm
+- ``CN``: the principal name, before the ``@``
+- ``O``: the realm, after the ``@``
 - ``OU``: not set
-- ``C``: local country code
+- ``C``: not set
+
+PVACMS checks the ticket, so the certificate starts ``VALID`` without administrator approval.
+Its renewal deadline (``renew_by``) is the end of the ticket, or its expiry if that comes
+first: renew it with a fresh ticket before then (see :ref:`cert_management`). Its validity is
+what ``-t`` asks for, or the PVACMS default.
 
 **usage**
 
-Uses the standard ``EPICS_PVA_TLS_<name>`` environment variables to determine the keychain location (with an optional ``;password`` postfix).
+.. list-table::
+   :widths: 35 65
+   :header-rows: 1
 
-.. code-block::
+   * - Option
+     - Meaning
+   * - ``-u``, ``--cert-usage`` ``<usage>``
+     - ``client`` (default), ``server`` or ``ioc``
+   * - ``-t``, ``--time`` ``<duration>``
+     - Requested validity; see :ref:`duration_strings`
+   * - ``--krb-validator`` ``<service-name>``
+     - The PVACMS service name, default ``pvacms``. The service principal is
+       ``<service-name>/cluster@<realm>``.
+   * - ``--krb-realm`` ``<realm>``
+     - The realm of the service principal. Default: the realm of the ticket.
+   * - ``-i``, ``--issuer`` ``<issuer_id>``
+     - The certificate authority to ask: one Issuer SKID
+   * - ``--cert-pv-prefix`` ``<prefix>``
+     - The PVACMS PV prefix. Default ``CERT``.
+   * - ``-s``, ``--no-status``
+     - Ask for a certificate without status monitoring
+   * - ``-D``, ``--daemon``
+     - Keep running and renew the certificate (see :ref:`cert_management`)
+   * - ``--force``
+     - Request a certificate even when the keychain holds an unexpired one
+   * - ``-v``, ``--verbose``; ``-d``, ``--debug``
+     - More output
+   * - ``-V``, ``--version``; ``-h``, ``--help``
+     - Print the version, or the help, and exit
 
-    authnkrb - Secure PVAccess Kerberos Authenticator
-
-    Generates client, server, or ioc certificates based on the kerberos Authenticator.
-    Uses current kerberos ticket to set the renewal date; certificate validity is set by PVACMS.
-
-    usage:
-      authnkrb [options]                         Create certificate
-      authnkrb (-h | --help)                     Show this help message and exit
-      authnkrb (-V | --version)                  Print version and exit
-
-    options:
-      (-u | --cert-usage) <usage>                Specify the certificate usage.  client|server|ioc.  Default ``client``
-            --krb-validator <service-name>       Specify kerberos validator name.  Default ``pvacms``
-            --krb-realm <krb-realm>              Specify the kerberos realm.  If not specified we'll take it from the ticket
-            --cert-pv-prefix <cert_pv_prefix>    Specifies the pv prefix to use to contact PVACMS.  Default `CERT`
-            --force                              Force overwrite if certificate exists
-      (-s | --no-status)                         Request that status checking not be required for this certificate
-      (-i | --issuer) <issuer_id>                The issuer ID of the PVACMS service to contact.  If not specified (default) broadcast to any that are listening
-      (-v | --verbose)                           Verbose mode
-
-**Extra options that are available in PVACMS**
-
-.. code-block:: shell
-
-    usage:
-      pvacms [kerberos options]                  Run PVACMS.  Interrupt to quit
-
-    kerberos options
-            --krb-keytab <keytab file>           kerberos keytab file for non-interactive login`
-            --krb-realm <realm>                  kerberos realm.  Default ``EPICS.ORG``
-            --krb-validator <validator-service>  pvacms kerberos service name.  Default ``pvacms``
+A PVACMS built with the Kerberos authenticator also accepts ``--krb-keytab <keytab file>``,
+``--krb-realm <realm>`` (default ``EPICS.ORG``) and ``--krb-validator <validator-service>``
+(default ``pvacms``), which set the same values as the following variables.
 
 **Environment Variables for PVACMS AuthnKRB Verifier**
 
-+----------------------+---------------------+--------------------------+----------------------+--------------------------------------+-----------------------------------------------------------------------+
-| Env. *authnkrb*      | Env. *pvacms*       | Params. *authkrb*        | Params. *pvacms*     | Keys and Values                      | Description                                                           |
-+======================+=====================+==========================+======================+======================================+=======================================================================+
-||                     || KRB5_KTNAME        ||                         || ``--krb-keytab``    || {string location of keytab file}    || This is the keytab file shared with :ref:`pvacms` by the KDC so      |
-||                     ||                    ||                         ||                     ||                                     || that it can verify kerberos tickets                                  |
-||                     +---------------------+|                         ||                     ||                                     ||                                                                      |
-||                     || KRB5_CLIENT_KTNAME ||                         ||                     ||                                     ||                                                                      |
-||                     ||                    ||                         ||                     ||                                     ||                                                                      |
-+----------------------+---------------------+--------------------------+----------------------+--------------------------------------+-----------------------------------------------------------------------+
-|| EPICS_AUTH_KRB_VALIDATOR_SERVICE          || ``--krb-validator``                            || {this is validator service name}    || The name of the service user created in the KDC that the pvacms      |
-||                                           ||                                                || e.g. ``pvacms``                     || service will log in as.  ``/cluster@{realm}`` will be added          |
-+--------------------------------------------+-------------------------------------------------+--------------------------------------+-----------------------------------------------------------------------+
-|| EPICS_AUTH_KRB_REALM                      || ``--krb-realm``                                || e.g. ``EPICS.ORG``                  || Kerberos REALM to authenticate against                               |
-+--------------------------------------------+-------------------------------------------------+--------------------------------------+-----------------------------------------------------------------------+
+.. list-table::
+   :widths: 30 20 50
+   :header-rows: 1
+
+   * - Variable
+     - Option
+     - Meaning
+   * - ``KRB5_KTNAME``, ``KRB5_CLIENT_KTNAME``
+     - ``pvacms --krb-keytab``
+     - PVACMS only. The keytab holding the PVACMS service key, which PVACMS uses to check
+       tickets. PVACMS refuses Kerberos requests until a keytab is named.
+   * - ``EPICS_AUTH_KRB_VALIDATOR_SERVICE``
+     - ``--krb-validator``
+     - The service name, default ``pvacms``. The service principal is
+       ``<service>/cluster@<realm>``.
+   * - ``EPICS_AUTH_KRB_REALM``
+     - ``--krb-realm``
+     - The realm of the service principal. PVACMS defaults to ``EPICS.ORG``, and
+       ``authnkrb`` to the realm of the ticket.
 
 **Setup of Kerberos in Docker Container for testing**
 
-Source: ``/examples/docker/spva_krb``
+Source: ``example/docker/spva_krb`` in pvxs-cms
 
 - users (both unix and kerberos principals)
 
-  - ``pvacms`` - service principal with private keytab file for authentication in ``~/.config/pva/1.5/pvacms.keytab``
+  - ``pvacms`` - runs PVACMS; the service principal ``pvacms/cluster@EPICS.ORG`` has its keytab in ``~/.config/krb5/pvacms.keytab``
   - ``admin`` - principal with password "secret" (includes a configured PVACMS administrator certificate)
   - ``softioc`` - service principal with password "secret"
   - ``client`` - principal with password "secret"
@@ -548,81 +611,86 @@ Source: ``/examples/docker/spva_krb``
   - PVACMS
 
 
-authldap Configuration and Usage
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``authnldap`` configuration and usage
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``authnldap`` is a TYPE ``2`` authenticator. Identity is established by logging in to the LDAP directory service.
+``authnldap`` is a TYPE ``2`` authenticator. It signs in to the Lightweight Directory Access
+Protocol (LDAP) directory as the user, stores the request's public key in the user's
+``epicsPublicKey`` attribute, and signs the request with the private key. PVACMS reads the key
+back from the directory and checks the signature, so the certificate starts ``VALID`` without
+administrator approval.
 
-- ``CN``: LDAP username
-- ``O``: LDAP domain parts concatenated with "."
+- ``CN``: LDAP username, the ``uid`` in ``uid=<name>,ou=People,dc=...``
+- ``O``: the organization: ``-o``, else ``EPICS_PVA_AUTH_ORGANIZATION``
+  (``EPICS_PVAS_AUTH_ORGANIZATION`` for a server certificate), else the host name.
+  ``authnldap`` signs in as ``uid=<name>,ou=People,dc=<each dot-separated part>``, so the
+  organization must be the directory's domain, for example ``epics.org`` for
+  ``dc=epics,dc=org``.
 - ``OU``: not set
-- ``C``: local country code
+- ``C``: not set
 
 
 **usage**
 
-Uses the standard ``EPICS_PVA_TLS_<name>`` environment variables to determine the keychain location (with an optional ``;password`` postfix).
+.. list-table::
+   :widths: 35 65
+   :header-rows: 1
 
-.. code-block:: shell
+   * - Option
+     - Meaning
+   * - ``-u``, ``--cert-usage`` ``<usage>``
+     - ``client`` (default), ``server`` or ``ioc``
+   * - ``-n``, ``--name`` ``<name>``
+     - The LDAP user name, and the certificate's CN. Default: the logged-in user name.
+   * - ``-o``, ``--organization`` ``<organization>``
+     - The domain, for example ``epics.org`` for ``dc=epics,dc=org``, and the certificate's O.
+       Default: the host name.
+   * - ``-p``, ``--password`` ``<password>``
+     - The LDAP password. Without it, ``authnldap`` prompts for it.
+   * - ``--ldap-host`` ``<hostname>``
+     - The LDAP server. Default ``localhost``.
+   * - ``--ldap-port`` ``<port>``
+     - The LDAP server port. Default ``389``.
+   * - ``-t``, ``--time`` ``<duration>``
+     - Requested validity; see :ref:`duration_strings`
+   * - ``-i``, ``--issuer`` ``<issuer_id>``
+     - The certificate authority to ask: one Issuer SKID
+   * - ``--cert-pv-prefix`` ``<prefix>``
+     - The PVACMS PV prefix. Default ``CERT``.
+   * - ``-s``, ``--no-status``
+     - Ask for a certificate without status monitoring
+   * - ``-D``, ``--daemon``
+     - Keep running and renew the certificate (see :ref:`cert_management`)
+   * - ``--force``
+     - Request a certificate even when the keychain holds an unexpired one
+   * - ``-v``, ``--verbose``; ``-d``, ``--debug``
+     - More output
+   * - ``-V``, ``--version``; ``-h``, ``--help``
+     - Print the version, or the help, and exit
 
-    authnldap - Secure PVAccess LDAP Authenticator
-
-    Generates client, server, or ioc certificates based on the LDAP credentials.
-
-    usage:
-      authnldap [options]                        Create certificate in PENDING_APPROVAL state
-      authnldap (-h | --help)                    Show this help message and exit
-      authnldap (-V | --version)                 Print version and exit
-
-    options:
-      (-u | --cert-usage) <usage>                Specify the certificate usage.  client|server|ioc.  Default `client`
-      (-n | --name) <name>                       Specify LDAP username for common name in the certificate.
-                                                 e.g. name ==> LDAP: uid=name, ou=People ==> Cert: CN=name
-                                                 Default <logged-in-username>
-      (-o | --organization) <organization>       Specify LDAP org for organization in the certificate.
-                                                 e.g. epics.org ==> LDAP: dc=epics, dc=org ==> Cert: O=epics.org
-                                                 Default <hostname>
-      (-p | --password) <name>                   Specify LDAP password. If not specified will prompt for password
-            --ldap-host <hostname>               LDAP server host
-            --ldap-port <port>                   LDAP serever port
-            --cert-pv-prefix <cert_pv_prefix>    Specifies the pv prefix to use to contact PVACMS.  Default `CERT`
-            --force                              Force overwrite if certificate exists
-      (-s | --no-status)                         Request that status checking not be required for this certificate
-      (-i | --issuer) <issuer_id>                The issuer ID of the PVACMS service to contact.  If not specified (default) broadcast to any that are listening
-      (-v | --verbose)                           Verbose mode
-      (-d | --debug)                             Debug mode
-
-
-**Extra options that are available in PVACMS**
-
-.. code-block:: shell
-
-    usage:
-      pvacms [ldap options]                      Run PVACMS.  Interrupt to quit
-
-    ldap options
-            --ldap-host <host>                   LDAP Host.  Default localhost
-            --ldap-port <port>                   LDAP port.  Default 389
-
+A PVACMS built with the LDAP authenticator also accepts ``--ldap-host <host>`` (default
+``localhost``) and ``--ldap-port <port>`` (default ``389``), which set the same values as the
+following variables.
 
 **Environment Variables for authnldap and PVACMS AuthnLDAP Verifier**
 
-+--------------------+--------------------------+--------------------------+--------------------------+---------------------------------------+------------------------------------------------------------+
-| Env. *authnldap*   | Env. *pvacms*            | Params. *authldap*       | Params. *pvacms*         | Keys and Values                       | Description                                                |
-+====================+==========================+==========================+==========================+=======================================+============================================================+
-||                   ||                         || ``-p``                  ||                         || {LDAP account password}              || password for the given LDAP user account                  |
-||                   ||                         || ``--password``          ||                         || e.g. ``secret``                      ||                                                           |
-+--------------------+--------------------------+--------------------------+--------------------------+---------------------------------------+------------------------------------------------------------+
-|| EPICS_AUTH_LDAP_HOST                         ||                                                    || {hostname of LDAP server}            || Trusted hostname of the LDAP server                       |
-||                                              || ``--ldap-host``                                    || e.g. ``ldap.stanford.edu``           ||                                                           |
-+-----------------------------------------------+-----------------------------------------------------+---------------------------------------+------------------------------------------------------------+
-|| EPICS_AUTH_LDAP_PORT                         ||                                                    || <port_number>                        || LDAP server port number. Default is 389                   |
-||                                              || ``--ldap-port``                                    || e.g. ``389``                         ||                                                           |
-+-----------------------------------------------+-----------------------------------------------------+---------------------------------------+------------------------------------------------------------+
+.. list-table::
+   :widths: 30 20 50
+   :header-rows: 1
+
+   * - Variable
+     - Option
+     - Meaning
+   * - ``EPICS_AUTH_LDAP_HOST``
+     - ``--ldap-host``
+     - Trusted hostname of the LDAP server. Default ``localhost``.
+   * - ``EPICS_AUTH_LDAP_PORT``
+     - ``--ldap-port``
+     - LDAP server port number. Default ``389``.
 
 **Setup of LDAP in Docker Container for testing**
 
-Source: ``/examples/docker/spva_ldap``
+Source: ``example/docker/spva_ldap`` in pvxs-cms
 
 - users (both unix and LDAP users)
 
