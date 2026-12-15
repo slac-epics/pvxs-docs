@@ -338,9 +338,8 @@ The resulting P12 file contains:
   including the root CA.
 
 This replaces the trust anchors the file held; ``getCertificate()`` keeps
-them.  See the PKCS#12 Keychain Profile, section 4.1.1 of
-:doc:`/protocol-spec/spva`, for the full bag-level layout, and section
-4.2 for the required X.509 extensions.
+them.  Section 4.1.1 of :doc:`/protocol-spec/spva` gives the full bag-level
+layout, and Sections 4.2 and 4.3 give the X.509 extensions.
 
 To set a password from code rather than from an environment variable,
 use the EXPERT API method ``setKeychainPassword()`` on the config object
@@ -560,13 +559,12 @@ listings.
 To read a certificate's status PV explicitly, use the status-PV URI stored in
 the certificate rather than reconstructing it from a prefix.
 
-PVACMS-specific behaviour
---------------------------
+PVACMS-specific behavior
+------------------------
 
-The protocol specification (:doc:`/protocol-spec/spva`)
-describes the Certificate Management Service abstractly.  The information
-below is specific to **PVACMS**, the reference implementation shipped
-with ``pvxs-cms``.
+Section 10 of :doc:`/protocol-spec/spva` describes the interface PVACMS
+serves.  The settings and decisions below are the ones the protocol leaves
+to PVACMS, which ships with ``pvxs-cms``.
 
 Certificate validity defaults (PVACMS configuration)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

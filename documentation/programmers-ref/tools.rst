@@ -186,8 +186,8 @@ Each ``authnxxx`` invocation:
 If the keychain already holds a certificate that has not expired, the tool
 keeps it and logs a warning; pass ``--force`` to request a new one.
 
-The required bag layout and X.509 extensions are specified in
-:doc:`/protocol-spec/spva` §4.1 and §4.2.  The ``authnxxx`` tools are
+Sections 4.1 to 4.3 of :doc:`/protocol-spec/spva` give the bag layout and
+the X.509 extensions.  The ``authnxxx`` tools are
 a convenience: certificates can equally be created manually when
 PVACMS is not available, using OpenSSL or Java keytool as shown below.
 See :doc:`cert-management` for the programmatic C++ flow.
