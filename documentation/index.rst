@@ -3,8 +3,8 @@
 |security| Secure PVAccess Documentation
 ==========================================
 
-For protocol implementers — wire-level transport, message encodings,
-state machines, normative protocol semantics:
+For protocol implementers: transport, message encodings, state machines and
+protocol semantics.
 
 .. toctree::
    :maxdepth: 1
@@ -12,9 +12,8 @@ state machines, normative protocol semantics:
 
    protocol-spec/index
 
-For application developers using pvxs (C++), P4P (Python), or phoebus
-(Java) PVA APIs to build libraries and executables, write IOCs,
-servers, clients, authenticators, and monitor SPVA-aware software:
+For developers using the pvxs (C++), P4P (Python) or Phoebus (Java) PVAccess
+APIs to write clients, servers, IOCs and authenticators.
 
 .. toctree::
    :maxdepth: 1
@@ -22,9 +21,8 @@ servers, clients, authenticators, and monitor SPVA-aware software:
 
    programmers-ref/index
 
-For network operators and IOC administrators deploying SPVA — day-to-day
-configuration, quick-start recipes, PVACMS server setup, the
-operator-facing CLIs, gateway, interoperability, and migration:
+For network operators and IOC administrators deploying SPVA: configuration,
+quick starts, PVACMS, the command-line tools, the gateway and interoperability.
 
 .. toctree::
    :maxdepth: 1
@@ -32,9 +30,8 @@ operator-facing CLIs, gateway, interoperability, and migration:
 
    user-manual/index
 
-For readers who need cross-repository API detail — architecture,
-build internals, design notes, and generated class/symbol reference
-material:
+For readers who need API detail across the repositories: design notes and the
+class reference generated from the source.
 
 .. toctree::
    :maxdepth: 1
@@ -42,7 +39,7 @@ material:
 
    maintainer-docs/index
 
-Shared reference material used across all manuals:
+Terms used across all manuals.
 
 .. toctree::
    :maxdepth: 1

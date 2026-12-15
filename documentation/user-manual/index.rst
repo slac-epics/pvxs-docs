@@ -24,4 +24,4 @@ what remains compatible with existing EPICS tools.
 
 .. seealso::
 
-   :doc:`/shared/spvaglossary` — definitions of SPVA terms used across this manual.
+   :doc:`/shared/spvaglossary`: definitions of SPVA terms used across this manual.

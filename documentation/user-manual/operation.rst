@@ -13,18 +13,18 @@ Minimal deployment pieces
 
 A working SPVA deployment has these pieces:
 
-1. **PVACMS** — the certificate-management service and site certificate
+1. **PVACMS**: the certificate management service and site certificate
    authority. It publishes certificate creation, status, listing, and
    administration process variables.
-2. **A certificate for each identity** — clients use client certificates;
+2. **A certificate for each identity**: clients use client certificates;
    IOCs and servers use server certificates; gateways usually need IOC
    certificates because they act as both client and server.
-3. **A trust anchor** — each participant must trust the PVACMS root
+3. **A trust anchor**: each participant must trust the PVACMS root
    certificate that signed the peer certificates.
-4. **Address-list configuration** — clients and servers must be able to
+4. **Address list configuration**: clients and servers must be able to
    find PVACMS for certificate status and, separately, find the process
    variables they use.
-5. **Access security rules** — write and administration permissions should
+5. **Access security rules**: write and administration permissions should
    check authenticated identity, authority, protocol, and method where
    appropriate.
 

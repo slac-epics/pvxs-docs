@@ -4,7 +4,7 @@
 ==================
 
 The PVAccess Certificate Management Service (PVACMS) is the Certificate Authority Service for the EPICS Secure PVAccess Network.
-It manages certificate lifecycles — handling create and revoke requests, and providing live OCSP certificate status.
+It issues certificates, handles approval and revocation, and publishes live OCSP certificate status.
 
 .. _pvacms_usage:
 
@@ -291,14 +291,14 @@ the ``PENDING_APPROVAL`` state and revoke those in ``PENDING_APPROVAL``,
 
 .. code-block:: shell
 
-    # Approve PENDING_APPROVAL certificate 3519231305961542464
-    pvxcert fedcba98:3519231305961542464 -A
+    # Approve a certificate waiting in PENDING_APPROVAL
+    pvxcert -A fedcba98:03519231305961542464
 
-    # Deny PENDING_APPROVAL certificate 3519231305961542464
-    pvxcert fedcba98:3519231305961542464 -D
+    # Deny it instead
+    pvxcert -D fedcba98:03519231305961542464
 
-    # Revoke certificate 3519231305961542464
-    pvxcert fedcba98:3519231305961542464 -R
+    # Revoke a certificate
+    pvxcert -R fedcba98:03519231305961542464
 
 .. _pvacms_admin_bootstrap:
 
@@ -373,8 +373,8 @@ option: ``--acf``, ``-c``/``--cert-auth-keychain``, ``-d``/``--cert-db``, and
 
 The ``pvacms`` form must be run by a user that has permission to read and write
 the referenced files (the ACF, the certificate authority keychain, the
-certificate database, and the new admin keychain) — typically the same account
-that runs the PVACMS service.
+certificate database, and the new admin keychain), usually the account that
+runs the PVACMS service.
 
 .. _pvacms_multiple_admins:
 
@@ -395,9 +395,9 @@ the regular certificate they already have rather than minting a second one.
 
 The procedure is:
 
-|1| **Create a regular certificate.** Use *any* of the authenticator tools —
-``authnstd``, ``authnkrb`` or ``authnldap`` — exactly as you would for any
-ordinary client.  No special flags are required.
+|1| **Create a regular certificate.** Use any of the authenticator tools,
+``authnstd``, ``authnkrb`` or ``authnldap``, as you would for any ordinary
+client. No special options are needed.
 
 .. code-block:: shell
 
@@ -410,8 +410,8 @@ and add the peers you want to promote to a ``UAG`` that the ``DEFAULT`` ASG's
 ``WRITE`` rule already references:
 
 - **Using the default ACF** that PVACMS bootstrap produces, add the names to the
-  ``UAG(CMS_ADMIN)`` group — that is the group referenced by the ``WRITE`` rule
-  in the ``DEFAULT`` ASG:
+  ``UAG(CMS_ADMIN)`` group, which the ``WRITE`` rule in the ``DEFAULT`` ASG
+  references:
 
   .. code-block:: text
 
@@ -421,8 +421,8 @@ and add the peers you want to promote to a ``UAG`` that the ``DEFAULT`` ASG's
   ``WRITE`` rule of the ``DEFAULT`` ASG.  If your ``DEFAULT`` ASG grants
   ``WRITE`` through a different group, add the new administrators there instead.
 
-You are free to identify administrators by whatever method the ACF supports —
-you are **not** constrained to use subject names.  A ``RULE`` may additionally
+You can identify administrators by any method the ACF supports, not only by
+subject name.  A ``RULE`` may additionally
 or alternatively gate on ``METHOD(...)`` (the authentication method) and
 ``AUTHORITY(...)`` (the issuing certificate authority), so you can, for example,
 grant ``WRITE`` to every peer authenticated with a given method by a given
@@ -451,6 +451,19 @@ single command.
 
 Certificate Database
 --------------------
+
+PVACMS stores certificates through the storage provider compiled into it, which
+the ``PVXS_CMS_STORAGE`` build setting names (see
+:ref:`Where build macros go <building_pvxs_cms_storage>`).
+The default, and the only provider, is ``sqlite``.
+
+A standard authenticator request is refused when a certificate with the same
+subject is ``VALID``, ``PENDING_APPROVAL``, ``PENDING_RENEWAL`` or ``PENDING``,
+unless it renews that certificate: a request with the same subject and key,
+for a certificate that is due for renewal or ``PENDING_RENEWAL``, extends it
+and keeps its serial number. Subjects are compared exactly, case included, on
+``CN``, ``O``, ``C`` and the organizational units in order. PVACMS makes this
+check and stores a new certificate in one database transaction.
 
 The certificate database is a SQLite file, ``${XDG_DATA_HOME}/pva/1.5/certs.db``
 by default. It holds three tables: ``certs``, one row per certificate;

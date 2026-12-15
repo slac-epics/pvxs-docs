@@ -40,14 +40,14 @@ Mixed secure and plain operation
 
 SPVA deployments commonly run in one of three modes:
 
-* **Plain compatibility period** — servers still answer plain PVAccess on
+* **Plain compatibility period**: servers still answer plain PVAccess on
   their plain TCP listener, so old clients keep working while certificates
   are rolled out.
-* **Server-authenticated TLS** — clients verify the server but do not
+* **Server-authenticated TLS**: clients verify the server but do not
   present client certificates. This protects against passive observation
   and server spoofing, but it does not give the server a user identity for
   access security.
-* **Mutual TLS** — both sides present certificates. This is the normal
+* **Mutual TLS**: both sides present certificates. This is the normal
   end state for identity-based authorization.
 
 A server with a keychain listens on both its plain TCP port and its TLS
@@ -77,11 +77,12 @@ network zones have different trust levels. A common pattern is:
   process variables;
 * external clients connect to the gateway, optionally with their own
   certificates;
-* gateway access security rules decide what external identities may read
-  or write.
+* the gateway's PV list decides which PVs external clients can find and
+  read, and its access security rules decide who may write.
 
-See :doc:`spvaqsgw` for the worked example with internal users,
-external clients, certificate approval, and role-based write checks.
+See :doc:`spvaqsgw` for a worked example: certificates for the gateway,
+the IOCs and the users, a workstation outside the laboratory, and the
+write checks in the gateway and the IOC.
 
 Phoebus and CS-Studio
 ---------------------
