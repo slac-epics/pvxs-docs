@@ -20,165 +20,157 @@ sequenceDiagram
     participant PVACMS as PVACMS
 
     Note over Agent,Peer: SEARCH Request
-    %% Trust Validation Phase
-    Note over Agent: Check Trust Anchor and Cert Validity
-    alt No Trust Anchor
+    %% Client TLS context setup
+    Note over Agent: Check keychain and certificate status extension
+    alt TLS disabled, or no usable keychain
+        Note over Agent: TCP only
+    else Trust anchors only, status checking off, or no status extension
+        Note over Agent: TLS Context: TlsReady
+    else Status extension cannot be read
         Note over Agent: TLS Context: DegradedMode
+    else Status extension present
+        Agent-->>PVACMS: Monitor Certificate Status
+        Note over Agent: TLS Context: TcpReady
+    end
+    alt Client TLS Context: TcpReady or TlsReady
+        Agent-->>Peer: SEARCH (protocol=["tls", "tcp"]) with retry
+    else TCP only or DegradedMode
         Agent-->>Peer: SEARCH (protocol=["tcp"]) with retry
-    else Trust Anchor Configured
-        Agent-->>Peer: SEARCH (protocol=["tcp", "tls"]) with retry
-        alt No Cert OR Cert REVOKED/EXPIRED
-            Note over Agent: TLS Context: DegradedMode
-        else Cert PENDING/PENDING_APPROVAL
-            Note over Agent: TLS Context: Init (awaiting VALID)
-            Agent-->>PVACMS: Monitor Certificate Status
-        else Cert VALID AND Monitoring Required
-            Agent-->>PVACMS: Monitor Certificate Status
-            Note over Agent: TLS Context: TcpReady (awaiting first GOOD)
-        else Cert VALID AND Monitoring NOT Required
-            Note over Agent: TLS Context: TlsReady
-        end
     end
 
-    % Check Server Phase
-    Note over Peer: Check if EPICS Server is Viable
-    alt No Cert OR Cert REVOKED/EXPIRED
-        Note over Peer: TLS Context: DegradedMode
-    else Cert PENDING/PENDING_APPROVAL
-        Note over Peer: TLS Context: Init (awaiting VALID)
-        Peer-->>PVACMS: Monitor Certificate Status
-    else Cert VALID AND Monitoring Required
-        Peer-->>PVACMS: Monitor Certificate Status
-        Note over Peer: TLS Context: TcpReady (awaiting first GOOD)
-    else Cert VALID AND Monitoring NOT Required
+    %% Server TLS context setup
+    Note over Peer: Server TLS Context, set at server start
+    alt TLS disabled, or no usable keychain with a certificate
+        Note over Peer: TCP only
+    else Status checking off, or no status extension
         Note over Peer: TLS Context: TlsReady
+    else Status extension cannot be read
+        Note over Peer: TLS Context: DegradedMode
+    else Status extension present
+        Peer-->>PVACMS: Monitor Certificate Status
+        Note over Peer: TLS Context: TcpReady
     end
 
     Note over Agent,Peer: Asynchronous Certificate Status Monitoring
     par Client Certificate Monitoring Updates
         loop
-            alt Status GOOD
-                PVACMS-->>Agent: Certificate Status(GOOD)
+            PVACMS-->>Agent: Certificate Status
+            alt Status VALID
                 Note over Agent: TLS Context: TlsReady
-            else Status BAD or STALE
-                PVACMS-->>Agent: Certificate Status(BAD/STALE)
-                Note over Agent: TLS Context: DegradedMode
+            else Status REVOKED, EXPIRED or AUTHORITY_REVOKED
+                Note over Agent: TLS Context: DegradedMode - TLS connections closed
+            else Any other status, or status out of date
+                Note over Agent: TLS Context: TcpReady
             end
         end
     and Server Certificate Monitoring Updates
         loop
-            alt Status GOOD
-                PVACMS-->>Peer: Certificate Status(GOOD)
+            PVACMS-->>Peer: Certificate Status
+            alt Status VALID
                 Note over Peer: TLS Context: TlsReady
-            else Status BAD or STALE
-                PVACMS-->>Peer: Certificate Status(BAD/STALE)
-                Note over Peer: TLS Context: DegradedMode
+            else Status REVOKED, EXPIRED or AUTHORITY_REVOKED
+                Note over Peer: TLS Context: DegradedMode - TLS connections closed, no new ones accepted
+            else Any other status, or status out of date
+                Note over Peer: TLS Context: TcpReady
             end
         end
     and Client's Peer Certificate Monitoring
         loop
-            alt Peer Status GOOD
-                PVACMS-->>Agent: peer_certificate(GOOD)
+            PVACMS-->>Agent: peer_certificate Status
+            alt Peer status VALID
                 Note over Agent: Peer Certificate Status: GOOD
-            else Peer Status BAD/STALE
-                PVACMS-->>Agent: peer_certificate(BAD/STALE)
-                Note over Agent: Peer Certificate Status: BAD — connection torn down
+            else Peer status REVOKED, EXPIRED or AUTHORITY_REVOKED
+                Note over Agent: Peer Certificate Status: BAD - connection closed
+            else Any other status, or status out of date
+                Note over Agent: Connection stays open
             end
         end
     and Server's Peer Certificate Monitoring
         loop
-            alt Peer Status GOOD
-                PVACMS-->>Peer: peer_certificate(GOOD)
+            PVACMS-->>Peer: peer_certificate Status
+            alt Peer status VALID
                 Note over Peer: Peer Certificate Status: GOOD
-            else Peer Status BAD/STALE
-                PVACMS-->>Peer: peer_certificate(BAD/STALE)
-                Note over Peer: Peer Certificate Status: BAD — connection torn down
+            else Peer status REVOKED, EXPIRED or AUTHORITY_REVOKED
+                Note over Peer: Peer Certificate Status: BAD - connection closed
+            else Any other status, or status out of date
+                Note over Peer: Connection stays open
             end
         end
     and Search Response and Connection Establishment
 
         Note over Agent,Peer: SEARCH Response
         %% Server Response determination Phase
-        alt Server TLS Context: DegradedMode
+        alt SEARCH lists "tls" AND Server TLS Context: TcpReady or TlsReady
+            Peer-->>Agent: SEARCH_RESPONSE (protocol="tls", address)
+            Agent->>Peer: TLS Connection initiated to `address`
+        else Server has a plain TCP listener
             Peer-->>Agent: SEARCH_RESPONSE (protocol="tcp", address)
             Agent->>Peer: TCP Connection initiated to `address`
-        else Server TLS Context: TlsReady
-            alt SEARCH protocol list contains "tls"
-                Peer-->>Agent: SEARCH_RESPONSE (protocol="tls", address)
-                Agent->>Peer: TLS Connection initiated to `address`
-            else SEARCH protocol list contains only "tcp"
-                Peer-->>Agent: SEARCH_RESPONSE (protocol="tcp", address)
-                Agent->>Peer: TCP Connection initiated to `address`
-            end
-        else Server TLS Context: TcpReady
-            alt SEARCH protocol list contains "tcp"
-                Peer-->>Agent: SEARCH_RESPONSE (protocol="tcp", address)
-                Agent->>Peer: TCP Connection initiated to `address`
-            end
+        else Server has no plain TCP listener (EPICS_PVAS_SERVER_PORT=NO)
+            Note over Peer: No reply
         end
 
-        % Connection and Handshake Phase
-        Note over Agent,Peer: TCP Connection/TLS Connection & HANDSHAKE (mTLS)
+        %% Connection and Handshake Phase
+        Note over Agent,Peer: TCP Connection/TLS Connection & HANDSHAKE
         alt TCP Connection initiated
             Note over Agent, Peer: TCP Connection Established on `address`
         else TLS Connection initiated
             Note over Agent,Peer: TLS 1.3 Handshake begins on `address`
-            alt No Server Cert Status Monitoring Required
+            alt Stapling on at both ends AND server status current
+                Peer->>Agent: TLS_HANDSHAKE(server_certificate, stapled_ocsp_status)
+            else
                 Peer->>Agent: TLS_HANDSHAKE(server_certificate)
-            else Server Cert Status Monitoring Required
-                alt Cert Stapling disabled
-                    Peer->>Agent: TLS_HANDSHAKE(server_certificate)
-                else Cert Stapling enabled AND peer_certificate_status known
-                    Peer->>Agent: TLS_HANDSHAKE(server_certificate, stapled_ocsp_status)
-                    alt Stapled status GOOD
-                        Note over Agent: Peer Certificate Status: GOOD (from staple)
-                    else Stapled status not GOOD
-                        Note over Agent: Peer Certificate Status: BAD — drop
-                    end
-                end
-                activate Agent
-                alt server_certificate Trust Anchor incompatible with Client's
-                    Note over Agent: TLS Handshake Fails: Connection Dropped
-                end
-                deactivate Agent
             end
-
-            alt server_certificate requires Status Monitoring
-                Agent-->>PVACMS: Monitor server_certificate Status
+            activate Agent
+            alt server_certificate fails verification against Client's trust anchors
+                Note over Agent: TLS Handshake Fails: Connection Dropped
+            else Stapled status cannot be parsed or verified
+                Note over Agent: TLS Handshake Fails: Connection Dropped
+            else Otherwise
+                Note over Agent: Handshake continues - a stapled status<br>that is not good counts as UNKNOWN
             end
+            deactivate Agent
 
-            alt Client TLS Context: DegradedMode
-                Note over Agent: Client sends no client certificate (server-only TLS or TCP)
-            else Client TLS Context: TcpReady or TlsReady
-                Agent->>Peer: TLS_HANDSHAKE(client_certificate)
+            alt Client keychain holds trust anchors only
+                Agent->>Peer: TLS_HANDSHAKE(no client certificate)
                 activate Peer
-                Note over Peer: Check Trust Anchor Compatibility
-                alt client_certificate Trust Anchor incompatible with Server's
+                alt Server requires a client certificate (client_cert=require)
                     Note over Peer: TLS Handshake Fails: Connection Dropped
                 end
                 deactivate Peer
-                alt client_certificate requires Status Monitoring
-                    Peer-->>PVACMS: Monitor client_certificate Status
+            else Client keychain holds a certificate
+                Agent->>Peer: TLS_HANDSHAKE(client_certificate)
+                activate Peer
+                alt client_certificate fails verification against Server's trust anchors
+                    Note over Peer: TLS Handshake Fails: Connection Dropped
                 end
+                deactivate Peer
+            end
+
+            alt Client status checking on AND server_certificate has a status extension
+                Agent-->>PVACMS: Monitor server_certificate Status
+            end
+            alt Server status checking on AND client_certificate has a status extension
+                Peer-->>PVACMS: Monitor client_certificate Status
             end
         end
 
         %% Connection Validation Phase
-        Peer-->>Agent: CONNECTION_VALIDATION Request
-        alt Client TLS Context: DegradedMode OR TCP connection
-            Agent-->>Peer: CONNECTION_VALIDATION Response (anonymous/ca)
+        Peer-->>Agent: CONNECTION_VALIDATION Request (anonymous, ca, and x509 on TLS)
+        alt TCP connection
+            Agent-->>Peer: CONNECTION_VALIDATION Response (method=ca)
             Peer-->>Agent: CONNECTION_VALIDATED
-        else Client TLS Context: TlsReady (mTLS established)
-            alt peer_certificate does not require Monitoring
-                Agent-->>Peer: CONNECTION_VALIDATION Response (x509)
-                Peer-->>Agent: CONNECTION_VALIDATED
-            else peer_certificate requires Monitoring
-                alt Peer Certificate Status: GOOD
-                    Agent-->>Peer: CONNECTION_VALIDATION Response (x509)
-                    Peer-->>Agent: CONNECTION_VALIDATED
-                else Peer Certificate Status: UNKNOWN
-                    Note over Agent: Wait for status update before validating
-                end
+        else TLS connection
+            Agent-->>Peer: CONNECTION_VALIDATION Response (method=x509)
+            alt Server monitors client_certificate
+                Note over Peer: Waits for client_certificate status GOOD
+            end
+            Peer-->>Agent: CONNECTION_VALIDATED
+            alt Client TLS Context: TcpReady
+                Note over Agent: Waits for TlsReady, unless no_own_cert_status_check applies
+            end
+            alt Client monitors server_certificate
+                Note over Agent: Waits for server_certificate status GOOD
             end
         end
 
@@ -211,5 +203,8 @@ sequenceDiagram
         Peer-->>Agent: RPC Response(value)
         deactivate Peer
     else
-        Agent-->>Peer: PUT Request(value)
+        Agent->>Peer: PUT Request(value)
+        activate Peer
+        Peer-->>Agent: PUT Response
+        deactivate Peer
     end

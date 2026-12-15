@@ -23,12 +23,26 @@ stateDiagram-v2
     direction TB
     [*] --> Init
 
-    Init --> DegradedMode: No Cert<br>OR Cert REVOKED/EXPIRED
-    Init --> TcpReady: Cert VALID<br>AND Monitoring Required<br>(awaiting first GOOD)
-    Init --> TlsReady: Cert VALID<br>AND Monitoring NOT Required
+    Init --> DegradedMode: TLS disabled or no keychain<br>OR status extension cannot be read
+    Init --> TcpReady: Status not yet known to be VALID
+    Init --> TlsReady: Status checking off (no_revocation_check)<br>OR no status extension<br>OR status already VALID
 
-    TcpReady --> TlsReady: Cert Status GOOD
-    TcpReady --> DegradedMode: Cert Status BAD (REVOKED/EXPIRED)<br>OR persistent STALE
+    TcpReady --> TlsReady: Status VALID
+    TcpReady --> DegradedMode: Status REVOKED, EXPIRED<br>or AUTHORITY_REVOKED
 
-    TlsReady --> TcpReady: Cert Status UNKNOWN<br>(PVACMS momentarily unreachable)
-    TlsReady --> DegradedMode: Cert Status BAD (REVOKED/EXPIRED)
+    TlsReady --> TcpReady: Status out of date, or a status<br>such as PENDING_RENEWAL
+    TlsReady --> DegradedMode: Status REVOKED, EXPIRED<br>or AUTHORITY_REVOKED
+
+    note right of TcpReady
+        Answers TLS searches and
+        accepts TLS connections,
+        as in TlsReady.
+    end note
+
+    note left of DegradedMode
+        Plain TCP only. A status change
+        into DegradedMode closes the TLS
+        connections and stops accepting
+        new ones. Server::reconfigure()
+        starts a new context at Init.
+    end note

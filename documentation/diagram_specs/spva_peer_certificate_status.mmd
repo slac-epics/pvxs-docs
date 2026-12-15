@@ -24,9 +24,14 @@ stateDiagram-v2
     [*] --> UNKNOWN
 
     UNKNOWN --> GOOD: Status VALID
-    UNKNOWN --> BAD: Status REVOKED or EXPIRED
+    UNKNOWN --> BAD: Status REVOKED, EXPIRED<br>or AUTHORITY_REVOKED
 
-    GOOD --> UNKNOWN: PVACMS Unreachable<br>(status stale)
-    GOOD --> BAD: Status REVOKED or EXPIRED
+    GOOD --> UNKNOWN: Status out of date<br>(connection stays open)
+    GOOD --> BAD: Status REVOKED, EXPIRED<br>or AUTHORITY_REVOKED
 
-    BAD --> [*]: Connection torn down<br>(terminal — no recovery)
+    BAD --> [*]: Connection closed
+
+    note right of GOOD
+        Stays GOOD when a status
+        update is in the UNKNOWN class.
+    end note

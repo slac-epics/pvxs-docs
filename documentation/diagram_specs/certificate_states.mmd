@@ -21,29 +21,43 @@
 }}%%
 stateDiagram-v2
     direction TB
-    [*] --> PENDING_APPROVAL: CCR requires approval
-    [*] --> PENDING: Approved before notBefore
-    [*] --> VALID: Approved within validity window
+    [*] --> PENDING_APPROVAL: Request needs approval
+    [*] --> PENDING: No approval needed,<br>before notBefore
+    [*] --> VALID: No approval needed,<br>within validity window
 
     PENDING_APPROVAL --> PENDING: Approved before notBefore
     PENDING_APPROVAL --> VALID: Approved within validity window
+    PENDING_APPROVAL --> PENDING_RENEWAL: Approved after renew_by
+    PENDING_APPROVAL --> REVOKED: Denied or revoked
+    PENDING_APPROVAL --> EXPIRED: notAfter reached
 
     PENDING --> VALID: notBefore reached
+    PENDING --> REVOKED: Revoked
+    PENDING --> EXPIRED: notAfter reached
 
-    VALID --> PENDING_RENEWAL: renew_by passed without renewal
+    VALID --> PENDING_RENEWAL: renew_by reached without renewal
+    VALID --> REVOKED: Revoked
     VALID --> EXPIRED: notAfter reached
-    VALID --> REVOKED: Revoked by administrator
 
-    PENDING_RENEWAL --> VALID: Renewal recorded
+    PENDING_RENEWAL --> VALID: Renewed (same serial)
     PENDING_RENEWAL --> EXPIRED: notAfter reached
-    PENDING_RENEWAL --> REVOKED: Revoked by administrator
 
     EXPIRED --> [*]
     REVOKED --> [*]
 
+    note left of VALID
+        PVACMS sets renewal_due at the
+        midpoint between the last status
+        date and renew_by. Renewal keeps
+        the serial and sets a new renew_by.
+    end note
+
     note right of REVOKED
-        Reported, not stored: AUTHORITY_REVOKED or
-        AUTHORITY_EXPIRED replaces any state but REVOKED
-        and EXPIRED when an authority in the chain is
-        revoked or has expired.
+        Reported, not stored:
+        AUTHORITY_REVOKED or
+        AUTHORITY_EXPIRED replaces
+        any state but REVOKED and
+        EXPIRED when an authority in
+        the chain is revoked or
+        has expired.
     end note
