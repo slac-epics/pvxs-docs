@@ -3,23 +3,23 @@
 Protocol Specification
 ======================
 
-Normative wire-protocol specifications for the three EPICS network
-protocols. Each document fully and unambiguously defines its protocol
-in the style of an IETF RFC: numbered sections, RFC 2119 keywords
-(MUST / SHALL / SHOULD / MAY), explicit message formats, complete
-state machines, and references to other normative documents (TLS,
-X.509, etc.) rather than redescribing them.
+Specifications of the three EPICS network protocols. The Channel Access and
+PVAccess pages point to the specifications that the EPICS community
+maintains. The Secure PVAccess page specifies what Secure PVAccess adds to
+PVAccess, as pvxs, pvxs-cms, and Phoebus implement it.
 
-The three protocols are layered historically:
+The three protocols are:
 
-- **CA** (Channel Access) — the original EPICS network protocol. Designed
-  for typed scalar/array transport of process variables.
-- **PVA** (PVAccess) — successor to CA. Extends the wire format to
-  carry structured (PVData) values; introduces a richer type system
-  and operation set. Independent of CA on the wire.
-- **SPVA** (Secure PVAccess) — security profile of PVA. Adds TLS 1.3,
-  X.509 mutual authentication, and a certificate-management RPC layer
-  on top of PVA. References PVA for everything not security-specific.
+- **Channel Access**: the original EPICS network protocol, which carries
+  scalar and array values of process variables.
+- **PVAccess**: the successor to Channel Access. It carries
+  structured (PVData) values, with a richer type system and set of
+  operations, and is independent of Channel Access on the wire.
+- **Secure PVAccess**: PVAccess over TLS 1.3, with X.509
+  certificate authentication of servers, and of clients that hold a
+  certificate, certificate status monitoring, and certificate issuance
+  through PVACMS. It refers to PVAccess for everything that is not
+  specific to security.
 
 .. toctree::
    :maxdepth: 1
@@ -30,4 +30,4 @@ The three protocols are layered historically:
 
 .. seealso::
 
-   :doc:`/shared/spvaglossary` — definitions of SPVA terms used across this manual.
+   :doc:`/shared/spvaglossary`: definitions of Secure PVAccess terms used across this manual.
