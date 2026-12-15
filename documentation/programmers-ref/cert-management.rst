@@ -128,7 +128,9 @@ Certificate States
   without a renewal being recorded; the certificate is past-due for
   renewal.
 - ``EXPIRED``: Past ``notAfter`` date; permanently non-operational.
-- ``REVOKED``: Permanently revoked by an administrator.
+- ``REVOKED``: Permanently revoked, by an administrator or by a client
+  authenticated with the certificate's common name. A denied request also
+  ends here.
 - ``AUTHORITY_REVOKED``: An authority in the certificate's chain was revoked.
   The certificate itself was not, and the distinction says who to go to.
 - ``AUTHORITY_EXPIRED``: An authority in the certificate's chain expired.
