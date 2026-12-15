@@ -21,42 +21,44 @@ sequenceDiagram
 
     Note over Peer: Server Startup
     Peer-->>PVACMS: Monitor Server Certificate Status
+    Note over Peer: TLS Context: TcpReady
     PVACMS-->>Peer: Server Certificate Status(GOOD)
     Note over Peer: TLS Context: TlsReady
 
     Note over Agent: Client Startup
     Agent-->>PVACMS: Monitor Client Certificate Status
+    Note over Agent: TLS Context: TcpReady
     PVACMS-->>Agent: Client Certificate Status(GOOD)
     Note over Agent: TLS Context: TlsReady
 
     Note over Agent, Peer: SEARCH Request / Response
-    Agent-->>Peer: SEARCH (protocol=["tcp", "tls"]) with retry
+    Agent-->>Peer: SEARCH (protocol=["tls", "tcp"]) with retry
     activate Peer
     Peer-->>Agent: SEARCH_RESPONSE (protocol="tls", address)
     deactivate Peer
     activate Agent
-    Agent->>Peer: TLS 1.3 Connection (mTLS) initiated to `address`
+    Agent->>Peer: TLS 1.3 Connection initiated to `address`
     deactivate Agent
 
-    Note over Agent,Peer: TLS 1.3 Handshake (mTLS — both sides present certificates)
+    Note over Agent,Peer: TLS 1.3 Handshake (both sides present certificates)
     Peer->>Agent: TLS_HANDSHAKE(server_certificate, stapled_ocsp_status)
     activate Agent
-    Note over Agent: Peer Certificate Status: GOOD (from staple)
-    Agent-->>PVACMS: Monitor server_certificate Status
-    PVACMS-->>Agent: Server Certificate Status(GOOD)
+    Note over Agent: Verify server_certificate and stapled status
     Agent->>Peer: TLS_HANDSHAKE(client_certificate)
     deactivate Agent
+    Agent-->>PVACMS: Monitor server_certificate Status
     Peer-->>PVACMS: Monitor client_certificate Status
 
     Note over Agent, Peer: CONNECTION VALIDATION
     Peer-->>Agent: CONNECTION_VALIDATION Request
     activate Agent
-    PVACMS-->>Peer: Client Certificate Status(GOOD)
     Agent-->>Peer: CONNECTION_VALIDATION Response (method=x509)
     deactivate Agent
+    PVACMS-->>Peer: Client Certificate Status(GOOD)
     activate Peer
     Peer-->>Agent: CONNECTION_VALIDATED
     deactivate Peer
+    PVACMS-->>Agent: Server Certificate Status(GOOD)
 
     Note over Agent, Peer: Create Channel
     Agent->>Peer: CREATE_CHANNEL
@@ -84,5 +86,8 @@ sequenceDiagram
         Peer-->>Agent: RPC Response(value)
         deactivate Peer
     else
-        Agent-->>Peer: PUT Request(value)
+        Agent->>Peer: PUT Request(value)
+        activate Peer
+        Peer-->>Agent: PUT Response
+        deactivate Peer
     end

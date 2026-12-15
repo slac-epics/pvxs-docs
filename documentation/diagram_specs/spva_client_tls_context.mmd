@@ -23,17 +23,29 @@ stateDiagram-v2
     direction TB
     [*] --> Init
 
-    Init --> DegradedMode: No Trust Anchor<br>OR Cert REVOKED/EXPIRED
-    Init --> TcpOnly: Cert PENDING/PENDING_APPROVAL<br>OR SCHEDULED_OFFLINE<br>(TLS never yet established)
-    Init --> TcpReady: Cert VALID<br>AND Monitoring Required<br>(awaiting first GOOD)
-    Init --> TlsReady: Cert VALID<br>AND Monitoring NOT Required
+    Init --> DegradedMode: TLS disabled or no keychain<br>OR status extension cannot be read
+    Init --> TcpReady: Status not yet known to be VALID
+    Init --> TlsReady: Keychain holds trust anchors only<br>OR status checking off (no_revocation_check)<br>OR no status extension<br>OR status already VALID
 
-    TcpOnly --> TlsReady: Cert Status GOOD<br>(monitoring confirmed VALID)
-    TcpOnly --> DegradedMode: Cert REVOKED or EXPIRED
+    TcpReady --> TlsReady: Status VALID
+    TcpReady --> DegradedMode: Status REVOKED, EXPIRED<br>or AUTHORITY_REVOKED
 
-    TcpReady --> TlsReady: Cert Status GOOD
-    TcpReady --> DegradedMode: Cert Status BAD (REVOKED/EXPIRED)<br>OR persistent STALE
+    TlsReady --> TcpReady: Status out of date, or a status<br>such as PENDING_RENEWAL
+    TlsReady --> DegradedMode: Status REVOKED, EXPIRED<br>or AUTHORITY_REVOKED
 
-    TlsReady --> TcpOnly: Cert Status SUSPENDED<br>(SCHEDULED_OFFLINE or PENDING_RENEWAL)
-    TlsReady --> TcpReady: Cert Status UNKNOWN<br>(PVACMS momentarily unreachable)
-    TlsReady --> DegradedMode: Cert Status BAD (REVOKED/EXPIRED)
+    note right of TcpReady
+        Makes TLS connections but creates
+        no channels on them until TlsReady,
+        unless no_own_cert_status_check applies.
+    end note
+
+    note left of DegradedMode
+        Plain TCP only. A status change
+        into DegradedMode closes the TLS
+        connections. A keychain reload, on
+        Context::reconfigure() or two seconds
+        after the certificate expires, enters
+        DegradedMode, then adopts a new
+        context, which starts at Init, if
+        the reloaded certificate is usable.
+    end note

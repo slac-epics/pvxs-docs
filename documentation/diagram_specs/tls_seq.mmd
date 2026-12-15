@@ -18,108 +18,109 @@ sequenceDiagram
     participant Agent as Secure EPICS Client
     participant Peer as Secure EPICS Server
 
+    Note over Agent,Peer: No certificate status monitoring: status checking off (no_revocation_check), or no status extension
     Note over Agent,Peer: SEARCH Request
-    %% Trust Validation Phase
-    Note over Agent: Check Trust Anchor and Cert Validity
-    alt No Trust Anchor
-        Note over Agent: TLS Context: DegradedMode
+    %% Client TLS context setup
+    Note over Agent: Check keychain
+    alt TLS disabled, or no usable keychain
+        Note over Agent: TCP only
         Agent-->>Peer: SEARCH (protocol=["tcp"]) with retry
-    else Trust Anchor Configured
-        alt Cert Not Configured or Cert not VALID
-            Note over Agent: TLS Context: DegradedMode
-        else Cert VALID
-            Note over Agent: TLS Context: TlsReady
-        end
-        Agent-->>Peer: SEARCH (protocol=["tcp", "tls"]) with retry
+    else Keychain holds a certificate, or trust anchors only
+        Note over Agent: TLS Context: TlsReady
+        Agent-->>Peer: SEARCH (protocol=["tls", "tcp"]) with retry
     end
 
-    % Check Server Phase
-    Note over Peer: Check if EPICS Server is Viable
-    alt Server Cert configured and is VALID
-        Note over Peer: Check Server Certificate
-        alt Server Cert configured and VALID
-            Note over Peer: TLS Context: TlsReady
-            alt SEARCH protocol list contains "tls"
-                Peer-->>Agent: SEARCH_RESPONSE (protocol="tls", address)
-                Agent->>Peer: TLS Connection initiated to `address`
-            else
-                Peer-->>Agent: SEARCH_RESPONSE (protocol="tcp", address)
-                Agent->>Peer: TCP Connection initiated to `address`
-            end
-        else
-            Note over Peer: TLS Context: DegradedMode
-            Peer-->>Agent: SEARCH_RESPONSE (protocol="tcp", address)
-            Agent->>Peer: TCP Connection initiated to `address`
-        end
+    %% Server TLS context setup
+    Note over Peer: Server TLS Context, set at server start
+    alt TLS disabled, or no usable keychain with a certificate
+        Note over Peer: TCP only
+    else Keychain holds a certificate
+        Note over Peer: TLS Context: TlsReady
+    end
 
-        % Connection and Handshake Phase
-        Note over Agent,Peer: TCP Connection/TLS Connection & HANDSHAKE
-        alt TCP Connection initiated
-            Note over Agent, Peer: TCP Connection Established on `address`
-        else TLS Connection initiated
-            Note over Agent,Peer: TLS Connection Establishment begins on `address`
-            Peer->>Agent: TLS_HANDSHAKE(peer_certificate)
-            activate Agent
-            alt `peer_certificate`'s Trust Anchor incompatible with Client's
-                Note over Agent: TLS Handshake Fails: Connection Dropped
-            end
-            deactivate Agent
+    Note over Agent,Peer: SEARCH Response
+    alt SEARCH lists "tls" AND Server TLS Context: TlsReady
+        Peer-->>Agent: SEARCH_RESPONSE (protocol="tls", address)
+        Agent->>Peer: TLS Connection initiated to `address`
+    else Server has a plain TCP listener
+        Peer-->>Agent: SEARCH_RESPONSE (protocol="tcp", address)
+        Agent->>Peer: TCP Connection initiated to `address`
+    else Server has no plain TCP listener (EPICS_PVAS_SERVER_PORT=NO)
+        Note over Peer: No reply
+    end
 
-            alt Client TLS Context: DegradedMode
-                Agent->>Peer: TLS_HANDSHAKE()
-                activate Peer
-                alt Server Only Authenticated Connections not allowed by Server
-                    Note over Peer: TLS Handshake Fails: Connection Dropped
-                end
-                deactivate Peer
-            else Client TLS Context: TlsReady
-                Agent->>Peer: TLS_HANDSHAKE(peer_certificate)
-                activate Peer
-                Note over Peer: Check Trust Anchor Compatibility
-                alt `peer_certificate`'s Trust Anchor incompatible with Server's
-                    Note over Peer: TLS Handshake Fails: Connection Dropped
-                end
-                deactivate Peer
-            end
-        end
-
-        %% Connection Validation Phase
-        Peer-->>Agent: CONNECTION_VALIDATION Request
+    %% Connection and Handshake Phase
+    Note over Agent,Peer: TCP Connection/TLS Connection & HANDSHAKE
+    alt TCP Connection initiated
+        Note over Agent, Peer: TCP Connection Established on `address`
+    else TLS Connection initiated
+        Note over Agent,Peer: TLS 1.3 Handshake begins on `address`
+        Peer->>Agent: TLS_HANDSHAKE(server_certificate)
         activate Agent
-        Agent-->>Peer: CONNECTION_VALIDATION Response
+        alt server_certificate fails verification against Client's trust anchors
+            Note over Agent: TLS Handshake Fails: Connection Dropped
+        end
         deactivate Agent
-        activate Peer
-        Peer-->>Agent: CONNECTION_VALIDATED
-        deactivate Peer
 
-        Note over Agent,Peer: Create Channel
-        %% Channel Creation
-        Agent->>Peer: CREATE_CHANNEL
-        activate Peer
-        Peer-->>Agent: CREATE_CHANNEL Response
-        deactivate Peer
-
-        Note over Agent,Peer: Operation
-        %% Operations
-        alt
-            Agent->>Peer: GET Request
+        alt Client keychain holds trust anchors only
+            Agent->>Peer: TLS_HANDSHAKE(no client certificate)
             activate Peer
-            Peer-->>Agent: GET Response(value)
-            deactivate Peer
-        else
-            Agent->>Peer: MONITOR Request
-            activate Peer
-            loop
-                Peer-->>Agent: MONITOR Subscrition(update)
+            alt Server requires a client certificate (client_cert=require)
+                Note over Peer: TLS Handshake Fails: Connection Dropped
             end
             deactivate Peer
-        else
-            Agent->>Peer: RPC Request
+        else Client keychain holds a certificate
+            Agent->>Peer: TLS_HANDSHAKE(client_certificate)
             activate Peer
-            Peer-->>Agent: RPC Response(value)
+            alt client_certificate fails verification against Server's trust anchors
+                Note over Peer: TLS Handshake Fails: Connection Dropped
+            end
             deactivate Peer
-        else
-            Agent-->>Peer: PUT Request(value)
         end
     end
 
+    %% Connection Validation Phase
+    Peer-->>Agent: CONNECTION_VALIDATION Request (anonymous, ca, and x509 on TLS)
+    activate Agent
+    alt TCP connection
+        Agent-->>Peer: CONNECTION_VALIDATION Response (method=ca)
+    else TLS connection
+        Agent-->>Peer: CONNECTION_VALIDATION Response (method=x509)
+    end
+    deactivate Agent
+    activate Peer
+    Peer-->>Agent: CONNECTION_VALIDATED
+    deactivate Peer
+
+    Note over Agent,Peer: Create Channel
+    %% Channel Creation
+    Agent->>Peer: CREATE_CHANNEL
+    activate Peer
+    Peer-->>Agent: CREATE_CHANNEL Response
+    deactivate Peer
+
+    Note over Agent,Peer: Operation
+    %% Operations
+    alt
+        Agent->>Peer: GET Request
+        activate Peer
+        Peer-->>Agent: GET Response(value)
+        deactivate Peer
+    else
+        Agent->>Peer: MONITOR Request
+        activate Peer
+        loop
+            Peer-->>Agent: MONITOR Subscription(update)
+        end
+        deactivate Peer
+    else
+        Agent->>Peer: RPC Request
+        activate Peer
+        Peer-->>Agent: RPC Response(value)
+        deactivate Peer
+    else
+        Agent->>Peer: PUT Request(value)
+        activate Peer
+        Peer-->>Agent: PUT Response
+        deactivate Peer
+    end

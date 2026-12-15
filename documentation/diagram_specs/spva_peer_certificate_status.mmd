@@ -24,15 +24,14 @@ stateDiagram-v2
     [*] --> UNKNOWN
 
     UNKNOWN --> GOOD: Status VALID
-    UNKNOWN --> SUSPENDED: Status SCHEDULED_OFFLINE<br>or PENDING_RENEWAL
-    UNKNOWN --> BAD: Status REVOKED or EXPIRED
+    UNKNOWN --> BAD: Status REVOKED, EXPIRED<br>or AUTHORITY_REVOKED
 
-    GOOD --> UNKNOWN: PVACMS Unreachable<br>(status stale)
-    GOOD --> SUSPENDED: Status SCHEDULED_OFFLINE<br>or PENDING_RENEWAL
-    GOOD --> BAD: Status REVOKED or EXPIRED
+    GOOD --> UNKNOWN: Status out of date<br>(connection stays open)
+    GOOD --> BAD: Status REVOKED, EXPIRED<br>or AUTHORITY_REVOKED
 
-    SUSPENDED --> GOOD: Status VALID (window opened<br>or renewal completed)
-    SUSPENDED --> UNKNOWN: PVACMS Unreachable<br>(status stale)
-    SUSPENDED --> BAD: Status REVOKED or EXPIRED
+    BAD --> [*]: Connection closed
 
-    BAD --> [*]: Connection torn down<br>(terminal — no recovery)
+    note right of GOOD
+        Stays GOOD when a status
+        update is in the UNKNOWN class.
+    end note
