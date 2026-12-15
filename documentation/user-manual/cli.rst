@@ -1,6 +1,6 @@
 .. _cli_tools:
 
-|cli| Command Line Tools
+|cli| Command line tools
 =========================
 
 SPVA provides command line tools from two packages: **pvxs** (basic PVA
@@ -20,8 +20,8 @@ pvxs tools
 
 .. _pvxget:
 
-|terminal| pvxget — Get a PV value
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| pvxget: Get a PV value
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Perform a one-shot GET on one or more PVs and print the result.
 
@@ -32,7 +32,7 @@ Perform a one-shot GET on one or more PVs and print the result.
    Options:
      -h        Show this message.
      -V        Print version and exit.
-     -r <req>  pvRequest condition (e.g. "field(value)").
+     -r <req>  pvRequest condition, for example "field(value)".
      -v        Make more noise.
      -d        Shorthand for $PVXS_LOG="pvxs.*=DEBUG".
      -w <sec>  Operation timeout in seconds.  Default 5.
@@ -55,8 +55,8 @@ Examples:
 
 .. _pvxput:
 
-|terminal| pvxput — Put a value to a PV
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| pvxput: Put a value to a PV
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Perform a one-shot PUT to a single PV.
 
@@ -84,8 +84,8 @@ Examples:
 
 .. _pvxmonitor:
 
-|terminal| pvxmonitor — Monitor a PV
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| pvxmonitor: Monitor a PV
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Subscribe to one or more PVs and print each update.  Press Ctrl-C to stop.
 
@@ -104,6 +104,8 @@ Subscribe to one or more PVs and print each update.  Press Ctrl-C to stop.
      -F <fmt>  Output format: delta, tree.
      -w <sec>  Timeout for certificate status verification if configured.  Default 5.
 
+Only builds with TLS support have the ``-w`` option.
+
 Examples:
 
 .. code-block:: shell
@@ -116,8 +118,8 @@ Examples:
 
 .. _pvxinfo:
 
-|terminal| pvxinfo — Introspect PV type
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| pvxinfo: Introspect PV type
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Print the type structure of one or more PVs without subscribing to their
 values.
@@ -142,8 +144,8 @@ Examples:
 
 .. _pvxcall:
 
-|terminal| pvxcall — RPC call
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| pvxcall: RPC call
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Perform a one-shot PVAccess RPC call, sending a PVStructure as the
 request argument.
@@ -168,8 +170,8 @@ Examples:
 
 .. _pvxlist:
 
-|terminal| pvxlist — Discover servers and PVs
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| pvxlist: Discover servers and PVs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Discover PVAccess servers on the network via beacon listening and/or
 active broadcast.  Can also list PVs hosted by a server.
@@ -195,7 +197,7 @@ active broadcast.  Can also list PVs hosted by a server.
      -v        Make more noise.
      -d        Shorthand for $PVXS_LOG="pvxs.*=DEBUG".
      -w <sec>  Operation timeout in seconds.  Default 5.
-               '0' disables timeout — useful with -v.
+               '0' disables timeout, useful with -v.
 
 Examples:
 
@@ -209,8 +211,8 @@ Examples:
 
 .. _pvxvct:
 
-|terminal| pvxvct — PVA Virtual Cable Tester
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| pvxvct: PVA virtual cable tester
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Assist in troubleshooting network configuration by listening for PVA
 client/server UDP traffic (searches and beacons).
@@ -222,6 +224,7 @@ client/server UDP traffic (searches and beacons).
    Options:
      -h               Print this message.
      -V               Print version and exit.
+     -v               Print debug messages.
      -C               Show only client Searches.
      -S               Show only server Beacons.
      -B <host/ip>[:port]  Listen on the given interface(s).  May be repeated.
@@ -229,37 +232,57 @@ client/server UDP traffic (searches and beacons).
      -H host          Show only messages from this peer.  May be repeated.
      -P pvname        Show only searches for this PV name.  May be repeated.
 
+Without ``-B``, ``pvxvct`` listens on port 5076 of every Internet Protocol version 4 (IPv4)
+address, and ``-B`` defaults to port 5076. ``-H`` takes a host name or IP address, optionally followed by a network mask such as
+``/24`` or ``/255.255.255.0``.
+
 .. _pvxmshim:
 
-|terminal| pvxmshim — Multicast shim
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| pvxmshim: Multicast shim
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Forward PVA multicast/broadcast UDP packets between network interfaces
-or subnets.  Useful for bridging PVA across network segments where
-broadcast does not naturally traverse.
+A compatibility shim for PVA clients and servers that do not use IPv4 multicast. ``pvxmshim``
+listens for PVA searches and beacons on the ``-L`` addresses and forwards them to the ``-F``
+addresses.
 
 .. code-block:: text
 
-   pvxmshim [-L <ip>[@iface]]... [-F <ip>]
+   pvxmshim [-L <ip>[@iface]]... [-F <ip>]...
 
    Options:
-     -L <ip>           Interface address to listen on.
-     -L <ip>[@iface]   Join multicast group, optionally via a specific interface.
-     -F <ip>           Forward received packets to destination address.
+     -L <ip>                 Interface address to listen on.
+     -L <ip>[@iface]         Join multicast group, optionally via a specific interface.
+     -F <ip>                 Forward received packets to destination unicast/broadcast address.
+     -F <ip>[,ttl#][@iface]  Forward received packets to destination multicast group,
+                             optionally with a TTL and outbound interface.
+     -h                      Show this message.
+     -V                      Show versions.
+
+Addresses must be IPv4. An address without a port uses ``EPICS_PVAS_BROADCAST_PORT``, or
+``EPICS_PVA_BROADCAST_PORT``, or 5076.
+
+The following command forwards searches from clients on the local host to a multicast group:
+
+.. code-block:: shell
+
+   pvxmshim -L 127.0.0.1:15076 -F 224.1.1.1,255
 
 pvxs-cms tools
 --------------
 
 .. _pvxcert:
 
-|terminal| pvxcert — Certificate Management
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| pvxcert: Certificate management
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``pvxcert`` is a certificate management utility for querying certificate status and performing
-administrative operations such as approving, denying, or revoking certificates managed by :ref:`pvacms`.
+``pvxcert`` is a certificate management utility for querying certificate status, listing
+certificates, and approving, denying, or revoking certificates managed by :ref:`pvacms`.
 
 Usage
 ^^^^^
+
+``pvxcert --help`` prints a description, the following summary, the filter syntax, and the exit
+codes:
 
 .. code-block:: text
 
@@ -302,20 +325,22 @@ Usage
    (-d | --debug)                             Debug mode: Shorthand for $PVXS_LOG="pvxs.*=DEBUG"
    (-v | --verbose)                           Verbose mode
 
-Certificate ID Format
+Certificate ID format
 ^^^^^^^^^^^^^^^^^^^^^
 
 Certificates are identified by a compound ``<issuer>:<serial>`` string:
 
-- ``<issuer>`` — first 8 hex digits of the issuer's Subject Key Identifier, lower case
-- ``<serial>`` — certificate serial number, zero-padded to 20 digits
+- ``<issuer>``: the first 8 hexadecimal digits of the issuer's subject key identifier (SKID), in
+  lower case
+- ``<serial>``: the certificate serial number in decimal, padded with zeros to 20 digits
 
 For example::
 
    27975e6b:07246297371190731775
 
-This ID is displayed when certificates are created and in the certificate
-details of PKCS#12 keychain files. ``pvxcert`` appends it to the status PV
+``pvxcert -f`` and ``pvxcert --list`` show the ID in this form. The
+``Certificate identifier`` line that the authenticators print leaves out the
+leading zeros of the serial number. ``pvxcert`` appends the ID to the status PV
 prefix exactly as typed, so write it in this form.
 
 Options
@@ -328,72 +353,137 @@ Options
    * - Option
      - Description
    * - ``<cert_id>``
-     - Certificate identifier in ``<issuer>:<serial>`` format
+     - Certificate identifier in ``<issuer>:<serial>`` format. On its own, ``pvxcert``
+       prints the certificate's status.
    * - ``-f``, ``--file`` ``<cert_file>``
      - Read certificate information from a PKCS#12 keychain file, then query
        its status. Cannot be combined with ``-A``, ``-D`` or ``-R``.
    * - ``-p``, ``--password``
-     - Prompt for keychain file password (use with ``-f``)
+     - Prompt for the keychain file password. Only with ``-f``.
    * - ``-A``, ``--approve`` ``<cert_id>``
-     - Approve a pending certificate request (**admin only**)
+     - Approve a certificate in ``PENDING_APPROVAL``. It becomes ``VALID``, or
+       ``PENDING``, ``PENDING_RENEWAL`` or ``EXPIRED`` as its dates require.
+       Administrators only.
    * - ``-D``, ``--deny`` ``<cert_id>``
-     - Deny a pending certificate request (**admin only**)
+     - Deny a certificate in ``PENDING_APPROVAL``. It becomes ``REVOKED``.
+       Administrators only.
    * - ``-R``, ``--revoke`` ``<cert_id>``
      - Revoke a certificate in ``PENDING_APPROVAL``, ``PENDING`` or
        ``VALID``. An administrator may revoke any certificate but their own;
        anyone else may revoke a certificate whose common name matches the one
        they authenticated with.
    * - ``-l``, ``--list``
-     - List the certificates the certificate manager holds, newest first.
-       The request identifier column carries a value only for an
-       administrator; it is present and empty for everyone else. Cannot be
+     - List the certificates the certificate manager holds, newest first, with
+       the trust anchor last. The request identifier column carries a value only
+       for an administrator; it is present and empty for everyone else. Cannot be
        combined with ``-f``, ``-A``, ``-D``, ``-R`` or a certificate ID.
    * - ``--format`` ``<columns|csv|json>``
-     - How ``--list`` writes its table. ``columns`` aligns it for reading,
-       ``csv`` and ``json`` are for a spreadsheet or a program. The table
-       goes to standard output and everything else to standard error, so it
-       can be piped.
+     - How ``--list`` writes its table. ``columns`` (the default) aligns it for
+       reading. ``csv`` writes the column headings, then one line for each
+       certificate. ``json`` writes an array of objects keyed by the field names
+       ``cert_id``, ``type``, ``subject``, ``status``, ``expires``, ``issued``,
+       ``status_changed``, ``renew_by`` and ``request_id``. The table goes to
+       standard output and everything else to standard error, so it can be
+       piped. Only with ``--list``.
    * - ``--where`` ``<expression>``
-     - Narrow what ``--list`` returns. A test is written ``field:value`` and tests
-       join with ``and``, ``or`` and ``not``, grouped with brackets. Several
-       values for one field are separated by ``|`` and mean any of them.
+     - Narrow the certificates ``--list`` returns or ``--review-issued`` asks about,
+       with a :ref:`filter expression <pvxcert_filter>`. Only with ``--list`` or
+       ``--review-issued``.
    * - ``--pending``
-     - Short for ``--where "state:PENDING_APPROVAL"``. Cannot be combined with
-       ``--where`` or ``--expiring``.
+     - Short for ``--where "state:PENDING_APPROVAL"``. Only with ``--list`` or
+       ``--review-issued``, and not with ``--where`` or ``--expiring``.
    * - ``--expiring`` ``<period>``
-     - Short for ``--where "expires_before:<period> and state:VALID"``. Cannot be
-       combined with ``--where`` or ``--pending``.
+     - Short for ``--where "expires_before:<period> and state:VALID"``, as in
+       ``--expiring 30d``. Only with ``--list`` or ``--review-issued``, and not
+       with ``--where`` or ``--pending``.
    * - ``--cert-pv-prefix`` ``<prefix>``
      - The status PV prefix the identifier is appended to (default
        ``CERT:STATUS:``). Ignored with ``-f``, which reads the full status PV
        name from the certificate.
    * - ``--cert-list-pv-prefix`` ``<prefix>``
-     - The prefix the listing operation is served under (default ``CERT``)
+     - The prefix the listing operation is served under (default ``CERT``).
+       ``pvxcert`` calls ``<prefix>:LIST``.
    * - ``--review-pending``
-     - Ask about each certificate awaiting a decision in turn
+     - Ask about each certificate awaiting a decision in turn. Not with
+       ``--where``, ``--pending`` or ``--expiring``.
    * - ``--review-issued``
      - Ask about each issued certificate in turn, narrowed by ``--where``
    * - ``--all`` ``[approve|deny]``
      - Decide every listed certificate without being asked. Takes ``approve`` or ``deny``
        with ``--review-pending``, and no value with ``--review-issued``
    * - ``--yes``
-     - Answer the final confirmation. Needs a terminal or ``--all``.
+     - Answer the final confirmation. Only with ``--review-pending`` or
+       ``--review-issued``, and needs a terminal or ``--all``.
    * - ``-w``, ``--timeout`` ``<seconds>``
-     - Operation timeout in seconds (default: 5.0)
+     - Operation timeout in seconds (default: 5)
    * - ``-d``, ``--debug``
-     - Enable debug logging (sets ``PVXS_LOG="pvxs.*=DEBUG"``)
+     - Log the ``pvxs.*`` categories at debug level. Has no effect with
+       ``--list`` or the review modes.
    * - ``-v``, ``--verbose``
-     - Enable verbose output
+     - Print the effective client configuration, or with ``--list`` the PV it
+       calls
    * - ``-h``, ``--help``
      - Show help message
    * - ``-V``, ``--version``
-     - Print version information
+     - Print version information. Cannot be combined with other options.
 
-The ``--where`` fields are ``id``, ``serial``, ``issuer``, ``name``, ``org``,
-``unit``, ``country``, ``state``, ``type``, ``issued``, ``expires``,
-``renew_by`` and ``changed``, and the ``_before`` and ``_after`` forms of the
-date fields, such as ``expires_before``. The standard authenticator puts the
-requester's host name in ``org``.
+The two review modes cannot be combined with each other, or with ``-l``,
+``-f``, ``-A``, ``-D``, ``-R`` or a certificate ID. ``pvxcert`` refuses a
+combination the table rules out and exits ``3``:
+
+.. code-block:: text
+
+   2026-12-14T18:05:33.591518000 ERR cms.certs.tool Error: --where, --pending and --expiring only apply to --list and --review-issued.
+
+.. _pvxcert_filter:
+
+Filter expressions
+^^^^^^^^^^^^^^^^^^
+
+``--where`` takes tests written ``field:value``. Tests join with ``and``,
+``or`` and ``not``, and group with brackets. Several values for one field,
+separated by ``|``, mean any of them.
+
+.. list-table::
+   :widths: 40 60
+   :header-rows: 1
+
+   * - Field
+     - Tests
+   * - ``id``
+     - The certificate ID, ``<issuer>:<serial>``
+   * - ``serial``
+     - The serial number, written as digits
+   * - ``issuer``
+     - The issuer ID
+   * - ``name``, ``org``, ``unit``, ``country``
+     - The common name, organization, any one of the organizational units, and
+       country of the subject. The standard authenticator puts the requester's
+       host name in ``org``.
+   * - ``state``
+     - A status: ``UNKNOWN``, ``VALID``, ``PENDING``, ``PENDING_APPROVAL``,
+       ``PENDING_RENEWAL``, ``EXPIRED`` or ``REVOKED``
+   * - ``type``
+     - The ``Type`` column: ``CLIENT``, ``SERVER``, ``IOC``, ``CERT_AUTH``,
+       ``ROOT_AUTH`` or ``UNKNOWN``
+   * - ``issued``, ``expires``, ``renew_by``, ``changed``
+     - The start of validity, end of validity, renewal date and last status
+       change, against a date
+   * - ``issued_before``, ``issued_after``, ``expires_before``,
+       ``expires_after``, ``renew_before``, ``renew_after``,
+       ``changed_before``, ``changed_after``
+     - The same four dates, before or after a date or a period
+
+Text matches without regard to case, and ``*`` matches any run of characters.
+A value between slashes, such as ``/beam.*line/``, is a regular expression that
+may match anywhere in the value. Quote a value that contains a space.
+
+A date is ``2026-07-31``, which on ``issued``, ``expires``, ``renew_by`` or
+``changed`` means that whole day, or ``'2026-07-31 10:31:21'``, both in
+Coordinated Universal Time. A period is a number and a unit letter, as in a
+:ref:`duration string <duration_strings>`, and works only on the ``_before``
+and ``_after`` fields: ``expires_before:30d`` means before 30 days from now,
+and ``issued_after:7d`` means after 7 days ago.
 
 Examples
 ^^^^^^^^
@@ -409,7 +499,7 @@ Examples
    pvxcert -p -f /path/to/server.p12
 
    # Query by certificate ID (issuer:serial)
-   pvxcert 27975e6b:07246297371190731775
+   pvxcert a63069fa:10725356834836835769
 
 Example output of ``pvxcert -f``:
 
@@ -434,9 +524,22 @@ Example output of ``pvxcert -f``:
    Status Expires: 2026-12-14 16:43:04 UTC
    --------------------------------------------
 
-A revoked certificate adds a ``Revocation Date:`` line. A keychain file that
-cannot be read prints ``Not configured: <reason>`` under an
-``Online Certificate Status:`` heading, and ``pvxcert`` exits ``0``.
+A query by certificate ID prints the status part only:
+
+.. code-block:: text
+
+   Certificate Status:
+   ============================================
+   Certificate ID: a63069fa:10725356834836835769
+   Status        : VALID
+   Status Issued : 2026-12-14 16:24:45 UTC
+   Status Expires: 2026-12-14 16:54:45 UTC
+   --------------------------------------------
+
+A revoked certificate adds a ``Revocation Date:`` line. If the keychain file
+cannot be read, or its certificate has no status PV, ``pvxcert`` prints
+``Not configured: <reason>`` under an ``Online Certificate Status:`` heading
+and exits ``0``.
 
 The ``Root CA`` lines list the trust anchors the keychain holds, one per line,
 the primary first, labelled ``Primary Root CA`` and ``Trusted Root CA``.
@@ -451,24 +554,56 @@ The certificate lines and the status lines go to standard output, and the
 headings and separators to standard error, so ``pvxcert -f <file> | ...``
 carries the facts without the decoration.
 
+**List certificates:**
+
+.. code-block:: shell
+
+   # List every certificate the certificate manager holds
+   pvxcert --list
+
+   # List the certificates waiting for approval, as comma-separated values
+   pvxcert --list --pending --format csv
+
+   # List the valid certificates that expire within 30 days
+   pvxcert --list --expiring 30d
+
+   # List the certificates of two organizations that expire within 30 days
+   pvxcert --list --where "(org:SLAC or org:LBNL) and expires_before:30d"
+
+Output of ``pvxcert --list`` run by an administrator:
+
+.. code-block:: text
+
+   Certificate                    Type       Subject                                                                                    Status            Expires                  Issued                   Status changed           Renew by                 Request
+   a63069fa:10725356834836835769  CLIENT     CN=alice,O=host.example.org,C=US                                                           PENDING_APPROVAL  2027-06-14 16:13:04 UTC  2026-12-14 16:13:04 UTC  2026-12-14 16:13:04 UTC  2027-06-14 16:13:04 UTC  SEJYGWCM57PBEPN7
+   a63069fa:14865779474896448473  IOC        CN=PVACMS Service,OU=EPICS PVA Certificate Management Service,O=certs.epics.org,C=US       VALID             2030-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2030-12-14 16:12:56 UTC
+   a63069fa:04178412689859943452  CLIENT     CN=admin,C=US                                                                              VALID             2027-06-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2027-06-14 16:12:56 UTC
+   a63069fa:07309106434483814638  CERT_AUTH  CN=EPICS Root Certificate Authority,OU=EPICS Certificate Authority,O=certs.epics.org,C=US  VALID             2030-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2030-12-14 16:12:56 UTC
+   a63069fa:07309106434483814638  ROOT_AUTH  CN=EPICS Root Certificate Authority,OU=EPICS Certificate Authority,O=certs.epics.org,C=US  VALID             2030-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2030-12-14 16:12:56 UTC  SELF
+
+The ``Request`` column shows the request identifier without hyphens. The last
+row is the trust anchor, ``ROOT_AUTH``. When the certificate manager issued its
+own root, the root also appears as a ``CERT_AUTH`` certificate, and an
+administrator sees ``SELF`` in the anchor row's ``Request`` column.
+
 **Administrative operations:**
 
 .. code-block:: shell
 
-   # Approve a pending certificate request (admin)
-   pvxcert -A 27975e6b:07246297371190731775
+   # Approve a certificate waiting for approval
+   pvxcert -A a63069fa:10725356834836835769
 
-   # Deny a pending certificate request (admin)
-   pvxcert -D 27975e6b:07246297371190731775
+   # Deny a certificate waiting for approval
+   pvxcert -D a63069fa:10725356834836835769
 
    # Revoke a certificate
-   pvxcert -R 27975e6b:07246297371190731775
+   pvxcert -R a63069fa:10725356834836835769
 
 A successful operation prints, for example:
 
 .. code-block:: text
 
-   Approve ==> CERT:STATUS:27975e6b:07246297371190731775 ==> Completed Successfully
+   Approve ==> CERT:STATUS:a63069fa:10725356834836835769 ==> Completed Successfully
 
 .. note::
 
@@ -476,6 +611,14 @@ A successful operation prints, for example:
    :ref:`pvacms` access security file. Revoking is also allowed to the holder
    of the certificate, identified by its common name, but not to an
    administrator for their own certificate.
+
+An administrator who revokes their own certificate is refused, and ``pvxcert``
+exits ``1``:
+
+.. code-block:: text
+
+   Revoke ==> CERT:STATUS:a63069fa:04178412689859943452
+   2026-12-14T17:24:45.965342000 ERR cms.certs.tool REVOKED Admin Self-Revoke not permitted on a63069fa:4178412689859943452 by TLS x509:a63069fa:4178412689859943452:EPICS Root Certificate Authority/admin@127.0.0.1:65501
 
 ``pvxcert`` sends a ``PUT`` to :ref:`pvacms` on the status PV of the
 certificate:
@@ -518,10 +661,10 @@ Nothing is written until a single confirmation at the end, which defaults to no.
 the status of every decided certificate is read again, and any that has changed since the
 listing is dropped and reported rather than written over.
 
-Certificates the certificate manager will not accept a revocation for are listed with the reason
-and never asked about: those with a status other than ``PENDING_APPROVAL``, ``PENDING`` or
-``VALID``. An administrator's own certificate is offered like any other, and the certificate
-manager's refusal is reported against it.
+``--review-issued`` lists certificates the certificate manager does not accept a revocation for
+with the reason, and never asks about them: those with a status other than ``PENDING_APPROVAL``,
+``PENDING`` or ``VALID``. An administrator's own certificate is offered like any other, and the
+certificate manager's refusal is reported against it.
 
 .. code-block:: shell
 
@@ -531,10 +674,10 @@ manager's refusal is reported against it.
    # Work through the certificates issued to one host
    pvxcert --review-issued --where "org:cage.epics.org and state:VALID"
 
-The request identifier is shown for each certificate waiting for a decision, in the same form
-:ref:`authnstd_tool` gave the person who asked for it. The certificate creation request travels
-in clear text, so compare the identifier on screen against the one the requester sent you before
-approving.
+An administrator sees the request identifier of each certificate waiting for a decision, in the
+same form :ref:`authnstd_tool` gave the person who asked for it. The certificate creation request
+travels in clear text, so compare the identifier on screen against the one the requester sent you
+before approving.
 
 .. warning::
 
@@ -566,7 +709,8 @@ What ``pvxcert`` exits with
    * - ``4``
      - Timed out.
    * - ``5``
-     - Some operations in a batch failed while others succeeded.
+     - A review could not write at least one of the changes; each failure is
+       listed.
 
 
 Asking for status from outside the laboratory
@@ -585,13 +729,79 @@ is matched literally, so it must be lower case.
 This applies to the default query only. ``--approve``, ``--deny`` and
 ``--revoke`` keep whatever the configuration gives them.
 
+.. _authn_common_options:
+
+Options common to the authenticators
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``authnstd``, ``authnkrb`` and ``authnldap`` each ask :ref:`pvacms` for a
+certificate and write it, with its private key, to a keychain file. They share
+these options:
+
+.. list-table::
+   :widths: 30 70
+   :header-rows: 1
+
+   * - Option
+     - Description
+   * - ``-u``, ``--cert-usage`` ``<usage>``
+     - ``client`` (the default), ``server`` or ``ioc``. A ``client``
+       certificate is written to ``EPICS_PVA_TLS_KEYCHAIN``, by default
+       ``${XDG_CONFIG_HOME}/pva/1.5/client.p12``. A ``server`` or ``ioc``
+       certificate is written to ``EPICS_PVAS_TLS_KEYCHAIN``, or to
+       ``EPICS_PVA_TLS_KEYCHAIN`` if that is not set, by default
+       ``${XDG_CONFIG_HOME}/pva/1.5/server.p12``. Any other value exits ``13``.
+   * - ``-i``, ``--issuer`` ``<issuer_id>``
+     - The certificate authority to ask, written as described in
+       :ref:`authority_identifiers`. Replaces ``EPICS_PVA_AUTH_ISSUER`` and
+       ``EPICS_PVAS_AUTH_ISSUER``. An authority the keychain does not hold must
+       be named by all 40 digits of its ``Issuer SKID``.
+   * - ``-t``, ``--time`` ``<duration>``
+     - The lifetime to ask for, as a :ref:`duration string <duration_strings>`;
+       a number alone means minutes. Replaces
+       ``EPICS_PVA_AUTH_CERT_VALIDITY_MINS``. Without either, or where custom
+       durations are disallowed, PVACMS uses its default for the usage.
+   * - ``--cert-pv-prefix`` ``<prefix>``
+     - The prefix of the PVACMS PVs. Default ``EPICS_PVA_CERT_PV_PREFIX``, else
+       ``CERT``.
+   * - ``-s``, ``--no-status``
+     - Ask for a certificate without a status PV, as
+       ``EPICS_PVA_AUTH_NO_STATUS=YES`` does. PVACMS may ignore the request.
+   * - ``--force``
+     - Ask for a new certificate even when the keychain holds one that has not
+       expired. Without it, the tool warns
+       ``<keychain>: Valid certificate found: Use `--force` flag to overwrite``
+       and exits ``0``, or with ``-D`` monitors that certificate if it has a
+       status PV.
+   * - ``-D``, ``--daemon``
+     - Keep running after the certificate is issued: monitor its status, renew
+       it when PVACMS reports that renewal is due, and ask for a new one if it
+       is revoked or expired. Exits ``15`` if the certificate has no renewal
+       date before it expires.
+   * - ``--add-config-uri``
+     - Accepted; has no effect.
+   * - ``-v``, ``--verbose``
+     - Print the effective configuration and log progress.
+   * - ``-d``, ``--debug``
+     - Log debug messages from the authenticator.
+   * - ``-V``, ``--version``
+     - Print the version and exit. Given with any other option, exits ``10``.
+   * - ``-h``, ``--help``
+     - Print help and exit.
+
+Before writing a keychain file, the tool renames an existing one to
+``<name>.<yymmddHHMM>.p12``. Other failures, including a refused request,
+exit ``255``.
+
+.. _authority_identifiers:
+
 How an authority identifier is written
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The authenticators' ``-i``/``--issuer`` option and the ``EPICS_PVA_AUTH_ISSUER``
 and ``EPICS_PVAS_AUTH_ISSUER`` variables take an authority identifier as
-hexadecimal digits, with colons, hyphens, spaces and tabs ignored and capitals
-folded, so all of these name the same authority:
+hexadecimal digits, with colons and hyphens ignored and capitals folded, so all
+of these name the same authority:
 
 .. code-block:: text
 
@@ -599,6 +809,10 @@ folded, so all of these name the same authority:
    807feda5e03690086b8d04be73a7ca68495afaee
    807FEDA5E03690086B8D04BE73A7CA68495AFAEE
    80:7F:ED:A5:E0:36:90:08:6B:8D:04:BE:73:A7:CA:68:49:5A:FA:EE
+
+``authnkrb --issuer`` and ``authnldap --issuer`` take one identifier, and ignore
+spaces and tabs in it too. ``authnstd --issuer`` and the two variables take a
+list separated by spaces, tabs or commas, with the authority to ask first.
 
 Nothing is shortened on the way in. What you write is what is compared, and
 comparison runs over the digits you gave, so giving more of the identifier is a
@@ -617,8 +831,8 @@ first time needs the identifier in full. See :doc:`/protocol-spec/spva` §9.1.
 
 .. _authnstd_tool:
 
-|terminal| authnstd — Standard Authenticator
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| authnstd: Standard authenticator
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Obtain a client, server, or IOC certificate using self-declared credentials
 (username and hostname).  Certificates start in ``PENDING_APPROVAL`` unless
@@ -626,14 +840,52 @@ the site policy bypasses approval for this usage type.
 
 A keychain that holds no certificate authority must name one with ``--issuer``
 or ``EPICS_PVA_AUTH_ISSUER``, giving the ``Issuer SKID`` from the PVACMS banner
-in full. Otherwise every authenticator refuses before sending anything:
+in full. Otherwise every authenticator refuses before sending anything, and
+exits ``255``:
 
 .. code-block:: text
 
-   ERR cms.auth.common No trusted issuer available: specify the expected issuer with --issuer (or EPICS_PVA_AUTH_ISSUER), or pre-provision a keychain containing the certificate authority to trust (authnstd --trust-anchor --issuer <id>). This prevents silently trusting an authority delivered over an untrusted channel.
+   2026-12-14T17:13:04.678400000 ERR cms.auth.common No trusted issuer available: specify the expected issuer with --issuer (or EPICS_PVA_AUTH_ISSUER), or pre-provision a keychain containing the certificate authority to trust (authnstd --trust-anchor --issuer <id>). This prevents silently trusting an authority delivered over an untrusted channel.
 
 See the authnstd section in :doc:`/programmers-ref/spva-authentication`
 for full details, including prior-approval inheritance behaviour.
+
+Besides the :ref:`common options <authn_common_options>`, ``authnstd`` takes:
+
+.. list-table::
+   :widths: 30 70
+   :header-rows: 1
+
+   * - Option
+     - Description
+   * - ``-n``, ``--name`` ``<name>``
+     - The common name. Default ``EPICS_PVA_AUTH_NAME``, else the logged-in
+       username.
+   * - ``-o``, ``--organization`` ``<organization>``
+     - The organization. Default ``EPICS_PVA_AUTH_ORGANIZATION``, else the host
+       name.
+   * - ``--ou`` ``<unit>``
+     - An organizational unit. Give it more than once to name a unit inside
+       another, innermost first; see the note below. Default
+       ``EPICS_PVA_AUTH_ORGANIZATIONAL_UNIT``, else none. A unit given twice, or
+       one containing ``;``, exits ``15``.
+   * - ``-c``, ``--country`` ``<country>``
+     - The country. Default ``EPICS_PVA_AUTH_COUNTRY``, else ``US``.
+   * - ``-i``, ``--issuer`` ``<issuer_ids>``
+     - One or more authorities, given once as one argument. The first is asked
+       for the certificate; the others become trust anchors only when the
+       keychain holds none yet. Giving the option twice, or a value that is not
+       an identifier, exits ``16``.
+   * - ``-a``, ``--trust-anchor``
+     - Ask for no certificate. Replace the keychain's trust anchors with the
+       roots of the authorities that ``--issuer`` or ``EPICS_PVA_AUTH_ISSUER``
+       names, and keep any certificate the keychain holds. Exits ``14`` if no
+       authority is named, one is refused or does not answer, or the
+       certificate held would no longer verify.
+
+For a ``server`` certificate, ``EPICS_PVAS_AUTH_NAME``,
+``EPICS_PVAS_AUTH_ORGANIZATION``, ``EPICS_PVAS_AUTH_ORGANIZATIONAL_UNIT`` and
+``EPICS_PVAS_AUTH_COUNTRY`` come before the variables in the table.
 
 .. code-block:: shell
 
@@ -648,7 +900,7 @@ for full details, including prior-approval inheritance behaviour.
    # Name a unit inside another unit: innermost first, so staff is inside beamline
    authnstd -u client -n visitor -o lbnl --ou staff --ou beamline
 
-   # Download the Trust Anchor only (no entity certificate); --issuer is required
+   # Put only the authority's trust anchor in the keychain, asking for no certificate
    authnstd --trust-anchor --issuer a63069fad41ee40ae04a54554d952755ba38997b
 
    # Replace a certificate the keychain already holds
@@ -662,6 +914,14 @@ administrator:
    email this Certificate Request ID: SEJY-GWCM-57PB-EPN7, to your SPVA administrator for approval
    Keychain file created   : /home/alice/.config/pva/1.5/client.p12
    Certificate identifier  : a63069fa:10725356834836835769
+   Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+
+``authnstd --trust-anchor`` prints the following, and lists the anchors only
+when they change:
+
+.. code-block:: text
+
+   Trust Anchor retrieved
    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
 .. note::
@@ -678,21 +938,49 @@ administrator:
 
 .. _authnkrb_tool:
 
-|terminal| authnkrb — Kerberos Authenticator
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| authnkrb: Kerberos authenticator
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Obtain a certificate using an existing Kerberos ticket.  Run ``kinit``
 first to obtain a ticket, then run ``authnkrb``.
 
+The certificate's common name is the name part of your Kerberos principal, and
+its organization is the realm: ``greg@SLAC.STANFORD.EDU`` gets ``CN=greg`` and
+``O=SLAC.STANFORD.EDU``. PVACMS checks the request with Kerberos, issues the
+certificate ``VALID``, and sets its renewal date to when the ticket expires, if
+that comes before the certificate expires.
+pvxs-cms builds ``authnkrb``, and the matching check into PVACMS, only with
+``PVXS_ENABLE_KRB_AUTH = YES``.
+
 See the authnkrb section in :doc:`/programmers-ref/spva-authentication`
 for full details.
+
+Besides the :ref:`common options <authn_common_options>`, where ``--issuer``
+takes one identifier, ``authnkrb`` takes:
+
+.. list-table::
+   :widths: 30 70
+   :header-rows: 1
+
+   * - Option
+     - Description
+   * - ``--krb-validator`` ``<service>``
+     - The PVACMS Kerberos service. ``authnkrb`` asks for a service ticket for
+       ``<service>/cluster@<realm>``. Default
+       ``EPICS_AUTH_KRB_VALIDATOR_SERVICE``, else ``pvacms``.
+   * - ``--krb-realm`` ``<realm>``
+     - The realm of that service. Default ``EPICS_AUTH_KRB_REALM``, else the
+       realm of your ticket.
 
 .. code-block:: shell
 
    kinit -l 24h greg@SLAC.STANFORD.EDU
-   authnkrb --issuer a63069fad41ee40ae04a54554d952755ba38997b
+   export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
 
-   # Specify a non-default Kerberos realm
+   # Create a client certificate
+   authnkrb
+
+   # Ask the PVACMS service pvacms/cluster@EPICS.ORG
    authnkrb --krb-realm EPICS.ORG
 
    # Create a server certificate
@@ -700,53 +988,89 @@ for full details.
 
 .. _authnldap_tool:
 
-|terminal| authnldap — LDAP Authenticator
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| authnldap: LDAP authenticator
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Obtain a certificate by authenticating against an LDAP directory service.
+Obtain a certificate by signing in to a Lightweight Directory Access Protocol
+(LDAP) directory. ``authnldap`` binds as ``uid=<name>,ou=People,dc=...`` with
+your password, and writes the request's public key to that entry's
+``epicsPublicKey`` attribute. PVACMS reads the key back to check the request's
+signature, and issues the certificate ``VALID``. pvxs-cms builds
+``authnldap``, and the matching check into PVACMS, only with
+``PVXS_ENABLE_LDAP_AUTH = YES``.
 
 See the authnldap section in :doc:`/programmers-ref/spva-authentication`
 for full details.
 
+Besides the :ref:`common options <authn_common_options>`, where ``--issuer``
+takes one identifier, ``authnldap`` takes:
+
+.. list-table::
+   :widths: 30 70
+   :header-rows: 1
+
+   * - Option
+     - Description
+   * - ``-n``, ``--name`` ``<name>``
+     - The directory user, ``uid=<name>``, and the certificate's common name.
+       Default as for ``authnstd``.
+   * - ``-o``, ``--organization`` ``<organization>``
+     - The directory domain and the certificate's organization: ``epics.org``
+       means ``dc=epics,dc=org``. Default as for ``authnstd``.
+   * - ``-p``, ``--password`` ``<password>``
+     - The directory password. Without it, ``authnldap`` prompts
+       ``Enter password for <name>@<organization>:``.
+   * - ``--ldap-host`` ``<host>``
+     - The directory server. Default ``EPICS_AUTH_LDAP_HOST``, else
+       ``localhost``.
+   * - ``--ldap-port`` ``<port>``
+     - The directory port. Default ``EPICS_AUTH_LDAP_PORT``, else ``389``.
+
 .. code-block:: shell
 
-   # Prompt for LDAP password
-   authnldap --issuer a63069fad41ee40ae04a54554d952755ba38997b
+   export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
 
-   # Supply password on command line (for scripting)
+   # Prompt for the directory password
+   authnldap
+
+   # Give the password on the command line, for scripts
    authnldap -p secret
 
-   # Point to a specific LDAP server
+   # Use a specific directory server
    authnldap --ldap-host ldap.site.example.com --ldap-port 389
 
 .. _pvxperf:
 
-|terminal| pvxperf — GET Latency and Throughput Benchmark
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+|terminal| pvxperf: GET latency and throughput benchmark
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``pvxperf`` is a self-contained benchmark that measures GET round-trip latency and throughput
-across five protocol modes. It quantifies the performance cost of TLS and certificate monitoring
-relative to plain PVA, running all traffic over loopback for repeatable results on the same hardware.
+``pvxperf`` measures GET round-trip latency and throughput in five protocol
+modes, to show what TLS and certificate status monitoring cost compared with
+plain PVA. Its servers and clients run on one host and talk over the loopback
+interface, and it writes its measurements as comma-separated values for other
+tools to chart. ``pvxperf`` is not built on Windows or for cross-compiled
+targets, and ``PVXS_ENABLE_PVXPERF = NO`` leaves it out of a build.
 
-Protocol Modes
+Protocol modes
 ^^^^^^^^^^^^^^
 
 .. list-table::
-   :widths: 18 22 22 22 8 8
+   :widths: 16 24 22 20 6 12
    :header-rows: 1
 
    * - Mode
      - Client
      - Server
-     - PV Name
+     - PV name
      - TLS
-     - Cert Monitoring
+     - Certificate status
    * - ``CA``
-     - ``ca_array_get()`` / ``ca_array_get_callback()``
-     - ``softIoc`` child process
+     - Channel Access ``ca_array_get()``, or ``ca_array_get_callback()`` at
+       parallelism above 1
+     - ``softIoc`` or ``softIocPVA`` child process
      - ``PVXPERF:CA:BENCH``
-     - N/A
-     - N/A
+     - No
+     - No
    * - ``EPICS_PVA``
      - pvAccessCPP ``ChannelGet::get()``
      - ``softIocPVA`` child process
@@ -754,52 +1078,53 @@ Protocol Modes
      - No
      - No
    * - ``PVXS_PVA``
-     - pvxs ``reExecGet()`` expert API
-     - In-process ``BenchmarkSource`` (default) or ``softIocPVX`` child (``--pvxs-server external``)
-     - ``PVXPERF:PVXS_PVA:BENCH`` (in-process) / ``PVXPERF:PVXS:BENCH`` (external)
+     - pvxs ``reExecGet()``
+     - In-process ``BenchmarkSource``
+     - ``PVXPERF:PVXS_PVA:BENCH``
      - No
      - No
    * - ``SPVA``
-     - pvxs ``reExecGet()`` over TLS
-     - In-process ``BenchmarkSource`` (default) or ``softIocPVX`` child (``--pvxs-server external``)
-     - ``PVXPERF:SPVA:BENCH`` (in-process) / ``PVXPERF:PVXS:BENCH`` (external)
+     - pvxs ``reExecGet()``
+     - In-process ``BenchmarkSource``
+     - ``PVXPERF:SPVA:BENCH``
      - Yes
-     - ``disableStatusCheck(true)``
+     - Not checked (``disableStatusCheck(true)``)
    * - ``SPVA_CERTMON``
-     - pvxs ``reExecGet()`` over TLS
-     - In-process ``BenchmarkSource`` (default) or ``softIocPVX`` child (``--pvxs-server external``)
-     - ``PVXPERF:SPVA_CERTMON:BENCH`` (in-process) / ``PVXPERF:PVXS:BENCH`` (external)
+     - pvxs ``reExecGet()``
+     - In-process ``BenchmarkSource``
+     - ``PVXPERF:SPVA_CERTMON:BENCH``
      - Yes
-     - Real PVACMS
+     - Monitored through a PVACMS
 
-Server Implementations
-^^^^^^^^^^^^^^^^^^^^^^
+``CA`` and ``EPICS_PVA`` read from an IOC in a child process, so their requests
+travel over real connections. They share one IOC: ``softIocPVA`` if
+``EPICS_PVA`` is among the modes or ``--pvxs-server external`` uses
+``softIocPVA``, and ``softIoc`` otherwise.
 
-**CA and EPICS_PVA** use external ``softIoc`` / ``softIocPVA`` child processes (fork/exec) serving
-a waveform record. This ensures real TCP loopback communication, not in-process shortcuts. The IOC
-executables are located via compile-time paths (``PVXPERF_EPICS_BASE`` and ``PVXPERF_PVXS``).
+With ``--pvxs-server external``, the pvxs modes also use an IOC child process
+instead of ``BenchmarkSource``. ``SPVA`` and ``SPVA_CERTMON`` use
+``softIocPVX`` with ``PVXPERF:PVXS:BENCH``. ``PVXS_PVA`` uses the
+``softIocPVA`` child and ``PVXPERF:CA:BENCH``, unless
+``--pvxs-external-ioc softIocPVX`` gives it ``softIocPVX`` too. Each IOC
+serves a waveform record of doubles as long as the largest value in
+``--sizes``. The ``softIocPVX`` child reads its TLS keychain from the
+environment it inherits, such as ``EPICS_PVAS_TLS_KEYCHAIN``, not from
+``--keychain``.
 
-**PVXS_PVA, SPVA, and SPVA_CERTMON** default to an in-process ``BenchmarkSource``, a custom
-:doc:`pvxs::server::Source </maintainer-docs/api-reference-pvxs-server-source>` subclass that stamps each GET response with a ``benchCounter`` (monotonically
-incrementing ``UInt64``) and ``benchTimestampNs`` (``Int64``, steady_clock nanoseconds). Unlike
-:doc:`pvxs::server::SharedPV </maintainer-docs/api-reference-pvxs-server-sharedpv>`
-which clones a cached value, ``BenchmarkSource`` creates a fresh
-response for every GET. Use ``--pvxs-server external`` to switch to a ``softIocPVX`` child process
-(pvxs-based IOC, supports TLS) for an apples-to-apples comparison with CA/EPICS_PVA.
+``BenchmarkSource`` is a
+:doc:`pvxs::server::Source </maintainer-docs/api-reference-pvxs-server-source>`
+that serves an ``NTScalar`` with a ``Float64A`` ``value`` and two more fields.
+Unlike a
+:doc:`pvxs::server::SharedPV </maintainer-docs/api-reference-pvxs-server-sharedpv>`,
+which replies with a copy of a stored value, it builds a new reply for each GET.
+The reply sets the two fields and leaves ``value`` empty:
 
-Payload Structure
-^^^^^^^^^^^^^^^^^
+- ``benchCounter`` (``UInt64``): incremented on every GET
+- ``benchTimestampNs`` (``Int64``): ``steady_clock`` time, in nanoseconds,
+  when the server handled the GET
 
-The response type extends ``NTScalar{Float64A}`` with two additional fields:
-
-.. code-block:: text
-
-   value            : Float64A  (array of doubles, size = --sizes parameter)
-   benchCounter     : UInt64    (increments per GET, server-side)
-   benchTimestampNs : Int64     (steady_clock nanoseconds at server reply time)
-
-Usage
-^^^^^
+Command-line options
+^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: text
 
@@ -807,76 +1132,88 @@ Usage
    pvxperf -h                  Show help
    pvxperf -V                  Print version
 
-CLI Options
-^^^^^^^^^^^
-
 .. list-table::
-   :widths: 35 50 15
+   :widths: 32 50 18
    :header-rows: 1
 
    * - Option
      - Description
      - Default
    * - ``--modes`` ``<list>``
-     - Comma-separated protocol modes: ``ca,epics_pva,pvxs_pva,spva,spva_certmon``
-     - all five
+     - Comma-separated modes: ``ca``, ``epics_pva``, ``pvxs_pva``, ``spva``
+       and ``spva_certmon``, in lower or upper case
+     - All five
    * - ``--sizes`` ``<list>``
-     - Comma-separated array sizes in doubles
+     - Comma-separated array sizes, in doubles
      - ``1,10,100,1000,10000,100000``
    * - ``--parallelism`` ``<list>``
-     - Comma-separated parallelism values
-     - ``1,10,100,1000``
+     - Comma-separated numbers of GETs to send together
+     - ``1,1000``
    * - ``--samples`` ``<N>``
-     - Number of measured GETs per data point
+     - Timed samples for each data point
      - ``1000``
    * - ``--warmup`` ``<N>``
-     - Number of warmup GETs to discard
+     - Warm-up before the samples, discarded. At parallelism 1, ``N`` GETs.
+       At higher parallelism, ``N`` batches in ``CA`` and ``EPICS_PVA``, and
+       ``N`` divided by the parallelism, at least 5, in the pvxs modes.
      - ``100``
    * - ``--output`` ``<file>``
-     - CSV output file
-     - stdout
+     - File for the GET results
+     - Standard output
    * - ``--pvxs-server`` ``<mode>``
-     - PVXS server: ``in-process`` (BenchmarkSource) or ``external`` (softIocPVX child)
+     - Server for the pvxs modes: ``in-process`` or ``external``
      - ``in-process``
+   * - ``--pvxs-external-ioc`` ``<type>``
+     - With ``--pvxs-server external``, the IOC that serves ``PVXS_PVA``:
+       ``softIocPVA`` or ``softIocPVX``
+     - ``softIocPVA``
+   * - ``--pvxs-exec-wait``
+     - At parallelism 1, time a whole ``get().exec()->wait()`` for each pvxs
+       GET instead of ``reExecGet()``
+     -
    * - ``--keychain`` ``<path>``
-     - TLS keychain file for SPVA modes
+     - TLS keychain for the ``SPVA`` and ``SPVA_CERTMON`` client and in-process
+       server. Without it or ``--setup-cms``, ``pvxperf`` skips those modes.
      -
    * - ``--setup-cms``
-     - Auto-bootstrap PVACMS with temp certs (see ``CMS Bootstrap`` section below)
+     - Start a PVACMS for ``SPVA_CERTMON``, and provision keychains for the
+       ``SPVA`` modes; see :ref:`cms_bootstrap`
      -
    * - ``--external-cms``
-     - Use an already-running PVACMS instance
+     - Use a PVACMS that is already running for ``SPVA_CERTMON``; see
+       :ref:`cms_bootstrap`
      -
-   * - ``--cms-db`` ``<path>``
-     - Path to existing PVACMS SQLite database
-     -
-   * - ``--cms-keychain`` ``<path>``
-     - Path to existing PVACMS server keychain
-     -
-   * - ``--cms-acf`` ``<path>``
-     - Path to existing PVACMS ACF file
-     -
+   * - ``--cms-db``, ``--cms-keychain``, ``--cms-acf`` ``<path>``
+     - Database, PVACMS keychain and ACF file for the PVACMS that
+       ``--setup-cms`` starts
+     - In its temporary directory
    * - ``--benchmark-phases``
-     - Run connection phase timing after the GET benchmark
+     - After the GET benchmark, time the connection phases
      -
    * - ``--phase-iterations`` ``<N>``
-     - Connect/disconnect cycles for phase timing
+     - Iterations for each mode in phase timing
      - ``50``
    * - ``--phase-output`` ``<file>``
-     - Separate CSV file for phase timing results
-     -
+     - File for the phase timing results
+     - Standard output
    * - ``-d``, ``--debug``
-     - Enable PVXS debug logging
-     -
-   * - ``-V``, ``--version``
-     - Print version and exit
+     - Set ``PVXS_LOG`` to ``pvxs.*=DEBUG``
      -
    * - ``-v``, ``--verbose``
-     - Verbose mode
+     - Accepted; has no effect
+     -
+   * - ``-V``, ``--version``
+     - Print the pvxs, EPICS, libevent and OpenSSL versions, and exit
+     -
+   * - ``-h``, ``--help``
+     - Print help, including the IOC paths compiled in, and exit
      -
 
-Example: Full Benchmark with Phase Timing
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Example
+^^^^^^^
+
+The following command runs all five modes at four levels of parallelism, times
+the connection phases, and writes both sets of results to files:
 
 .. code-block:: shell
 
@@ -885,14 +1222,43 @@ Example: Full Benchmark with Phase Timing
        --sizes 1,10,100,1000,10000,100000 \
        --parallelism 1,10,100,1000 \
        --samples 1000 --warmup 100 \
-       --output results/pvxperf_get_results.csv \
+       --output pvxperf_get_results.csv \
        --benchmark-phases --phase-iterations 50 \
-       --phase-output results/pvxperf_phases.csv
+       --phase-output pvxperf_phases.csv
 
-CSV Output Schemas
-^^^^^^^^^^^^^^^^^^
+.. _benchmark_methodology:
 
-**GET Throughput CSV** — one row per sample per data point:
+How pvxperf measures
+^^^^^^^^^^^^^^^^^^^^
+
+A data point is one mode, array size and parallelism. For each data point,
+``pvxperf``:
+
+1. Sets up the GET operations once. In the pvxs modes, unless
+   ``--pvxs-exec-wait`` applies, each operation is created with
+   ``autoExec(false)``, so each ``reExecGet()`` sends one request and waits for
+   one reply.
+2. Sends warm-up GETs and discards them.
+3. Takes ``--samples`` timed samples. At parallelism 1, a sample is the time of
+   one GET. At higher parallelism, ``pvxperf`` sends one GET on each of
+   ``parallelism`` operations at once. A sample is then the time for the whole
+   batch divided by ``parallelism``, except in ``CA``, where it is the median
+   time from sending the batch to each reply.
+4. Writes each sample to the GET results, and prints to standard error the
+   median, mean, 25th, 75th and 99th percentiles, minimum, maximum, coefficient
+   of variation, and the throughput the median gives.
+
+After the last data point, ``pvxperf`` prints a summary table to standard
+error.
+
+Only ``CA`` asks for ``array_size`` elements. ``EPICS_PVA`` and the pvxs modes
+with ``--pvxs-server external`` receive the whole waveform, and the in-process
+pvxs modes receive an empty ``value``, whatever the ``array_size``.
+
+Output files
+^^^^^^^^^^^^
+
+The GET results have one row per sample:
 
 .. code-block:: text
 
@@ -903,25 +1269,29 @@ CSV Output Schemas
    :header-rows: 1
 
    * - Column
-     - Description
+     - Value, for a sample of ``t`` microseconds
    * - ``protocol``
-     - ``CA``, ``EPICS_PVA``, ``PVXS_PVA``, ``SPVA``, or ``SPVA_CERTMON``
+     - The mode, in upper case
    * - ``array_size``
-     - Number of doubles in the response array
+     - The data point's array size
    * - ``parallelism``
-     - Number of parallel GET operations
+     - The number of GETs sent together
    * - ``iteration``
-     - Sample number (1..N where N = ``--samples``)
+     - The sample number, from 1 to ``--samples``
    * - ``gets_per_second``
-     - Aggregate throughput: ``parallelism × 1e6 / per_get_us``
+     - ``parallelism * 1000000 / t``
    * - ``per_getter_gets_per_second``
-     - Per-getter throughput: ``1e6 / per_get_us``
+     - ``1000000 / t``
    * - ``total_gets``
-     - Number of GETs in this batch (= parallelism)
+     - ``parallelism``
    * - ``duration_seconds``
-     - Wall-clock time for this batch
+     - ``t * parallelism / 1000000``
 
-**Phase Timing CSV** — one row per phase per iteration:
+At parallelism above 1, ``t`` is the batch time divided by ``parallelism`` in
+every mode but ``CA``, so ``per_getter_gets_per_second`` is the rate of the
+whole batch, and ``duration_seconds`` is the batch time.
+
+The phase timing results have one row per phase per iteration:
 
 .. code-block:: text
 
@@ -932,332 +1302,155 @@ CSV Output Schemas
    :header-rows: 1
 
    * - Column
-     - Description
+     - Value
    * - ``test_type``
      - Always ``connection_phase``
    * - ``protocol``
-     - ``PVXS_PVA``, ``SPVA``, or ``SPVA_CERTMON``
+     - ``PVXS_PVA``, ``SPVA`` or ``SPVA_CERTMON``
    * - ``iteration``
-     - Cycle number (1..N where N = ``--phase-iterations``)
+     - The iteration number, from 1 to ``--phase-iterations``
    * - ``phase``
-     - ``search``, ``tcp_connect``, ``validation``, ``create_channel``, or ``total``
+     - ``search``, ``tcp_connect``, ``validation``, ``create_channel`` or
+       ``total``
    * - ``duration_us``
-     - Duration in microseconds
+     - The duration in microseconds, or ``0`` for every phase of an iteration
+       whose log messages were incomplete
 
-.. _benchmark_methodology:
-
-Measurement Methodology
+Connection phase timing
 ^^^^^^^^^^^^^^^^^^^^^^^
 
-``pvxperf`` measures wall-clock time of individual GET operations (or batches of parallel GETs).
+With ``--benchmark-phases``, after the GET benchmark ``pvxperf`` times the
+stages of making a connection in ``PVXS_PVA``, ``SPVA`` and ``SPVA_CERTMON``,
+and skips ``CA`` and ``EPICS_PVA``. Each iteration starts a new server for
+``PVXPERF:PHASE`` and a new client, subscribes to the PV, waits for the first
+update, and cancels the subscription.
 
-**GET Benchmark**
-
-Each data point (mode × array_size × parallelism) consists of:
-
-1. **Connection setup** — client connects to server, performs PVA INIT handshake once per Operation
-2. **Warmup phase** — N GETs discarded to stabilise connections, caches, and JIT paths
-3. **Measurement phase** — N timed GET samples
-4. **Statistics** — median, mean, P25/P75/P99, min/max, coefficient of variation (CV%), and
-   throughput (gets/sec derived from median latency)
-
-The pvxs ``reExecGet()`` API (enabled via ``PVXS_ENABLE_EXPERT_API``) performs the PVA INIT
-handshake once per Operation, then each subsequent ``reExecGet()`` call sends only the EXEC
-message, achieving true single-round-trip GETs comparable to CA's ``ca_array_get()``.
-
-For parallel GETs (parallelism > 1), all N Operations are created with ``autoExec(false)``,
-initialised in parallel, then for each sample all N ``reExecGet()`` calls are issued
-simultaneously. The batch completion time is measured and per-GET latency is ``batch_time / N``.
-
-**Connection Phase Timing**
-
-Measures per-phase connection setup overhead by parsing pvxs debug log messages captured via
-``errlogAddListener()``. Only ``PVXS_PVA``, ``SPVA``, and ``SPVA_CERTMON`` are measured; CA and
-EPICS_PVA are excluded.
-
-Two pvxs loggers are set to DEBUG during phase timing:
-
-- ``pvxs.st.cli`` — state transition messages (Connecting, Connected, Validated, Active)
-- ``pvxs.cli.io`` — protocol message arrivals (search responses)
+``pvxperf`` sets the ``pvxs.st.cli`` (state changes) and ``pvxs.cli.io``
+(search ticks and protocol messages) loggers to debug level, captures their
+messages with ``errlogAddListener()``, and takes each phase from the message
+timestamps:
 
 .. list-table::
-   :widths: 22 39 39
+   :widths: 20 30 50
    :header-rows: 1
 
    * - Phase
-     - Start Event
-     - End Event
+     - Starts at
+     - Ends at
    * - ``search``
-     - First ``Search tick`` message
-     - ``Connecting`` state transition
+     - The first ``Search tick`` message
+     - The channel's ``Connecting`` state
    * - ``tcp_connect``
      - ``Connecting``
-     - ``Connected`` (includes TLS handshake for SPVA modes)
+     - The connection's ``Connected`` state, after the TLS handshake in the
+       ``SPVA`` modes
    * - ``validation``
      - ``Connected``
-     - ``Validated`` (PVA auth negotiation)
+     - ``Validated``, when the client answers the server's connection
+       validation message
    * - ``create_channel``
      - ``Validated``
-     - ``Active`` (for SPVA_CERTMON, gated on cert status)
+     - The channel's ``Active`` state. With certificate status monitoring,
+       this includes waiting for certificate status.
    * - ``total``
-     - End-to-end from first search
-     - Channel active
+     - The first ``Search tick`` message
+     - ``Active``
 
-Each iteration is a full connect, GET, disconnect cycle with a fresh client and server.
-
-.. note::
-
-   For ``SPVA_CERTMON``, inner cert-status clients also produce log messages. These are filtered
-   by PV name (only ``PVXPERF:`` messages for channel transitions) and by port-based whitelist
-   (only the benchmark server's known TCP/TLS ports for connection transitions).
+In the ``SPVA`` modes, ``pvxperf`` stops with an error if a connection is made
+without TLS. In ``SPVA_CERTMON``, the inner certificate status clients log the
+same kinds of message, so ``pvxperf`` counts channel messages only for
+``PVXPERF:`` PVs, and connection messages only for the benchmark server's own
+ports. At the end, it prints the mean of each phase for each mode to
+standard error, with the difference from the first of ``PVXS_PVA``, ``SPVA``
+and ``SPVA_CERTMON`` that it measured.
 
 .. _cms_bootstrap:
 
-CMS Bootstrap (``--setup-cms``)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+PVACMS for SPVA_CERTMON
+^^^^^^^^^^^^^^^^^^^^^^^
 
-The ``--setup-cms`` option bootstraps the entire PVACMS and certificate infrastructure from
-scratch, creating a fully isolated temporary environment that won't interfere with any existing
-PVACMS installation:
+``SPVA_CERTMON`` needs a PVACMS. ``pvxperf`` skips the mode unless you give
+``--setup-cms`` or ``--external-cms``.
 
-1. Creates a temp directory (``mkdtemp("pvxperf-cms-XXXXXX")``) for all CMS state
-2. Launches ``pvacms`` as a child process with all state isolated:
+With ``--setup-cms``, ``pvxperf`` provisions its own PVACMS and keychains:
+
+1. Creates a directory ``/tmp/pvxperf-cms-XXXXXX`` for the PVACMS files.
+2. Starts ``pvacms`` on ``127.0.0.1``, with ``EPICS_PVAS_BROADCAST_PORT=15076``,
+   ``EPICS_PVAS_SERVER_PORT=15075`` and ``EPICS_PVAS_TLS_PORT=15076``:
 
    .. code-block:: shell
 
       pvacms --certs-dont-require-approval \
-        -c <tmpdir>/cert_auth.p12 -d <tmpdir>/certs.db \
-        -p <tmpdir>/pvacms.p12 --acf <tmpdir>/pvacms.acf \
-        -a <tmpdir>/admin.p12
+        -c <dir>/cert_auth.p12 -d <dir>/certs.db \
+        -p <dir>/pvacms.p12 --acf <dir>/pvacms.acf \
+        -a <dir>/admin.p12
 
-3. Waits for PVACMS readiness (probes ``CERT:ROOT:*`` PV)
-4. Provisions server keychain via ``authnstd -n pvxperf-server -u server``
-5. Provisions client keychain via ``authnstd -n pvxperf-client -u client``
-6. Runs benchmarks using the provisioned keychains
-7. On cleanup: sends SIGTERM to PVACMS and removes the temp directory
+3. Waits up to 30 seconds for a GET of ``CERT:ROOT`` to succeed.
+4. Runs ``authnstd -n pvxperf-server -u server`` and
+   ``authnstd -n pvxperf-client -u client``, which write ``<dir>/server.p12``
+   and ``<dir>/client.p12``.
+5. Uses those keychains for the ``SPVA`` modes, unless ``--keychain`` names
+   one.
+6. At the end of the run, stops PVACMS with ``SIGTERM`` and removes the
+   directory.
 
-PVACMS runs on fixed non-default ports (UDP 15076, TCP 15075, TLS 15076) to avoid collision with
-production services. All benchmark traffic stays on loopback.
+``pvxperf`` runs ``pvacms`` and ``authnstd`` from ``PATH``.
 
-Use ``--external-cms`` to point at an already-running PVACMS, or supply explicit paths with
-``--cms-db``, ``--cms-keychain``, and ``--cms-acf``.
+With ``--external-cms``, ``pvxperf`` uses a PVACMS that is already running. It
+searches ``127.0.0.1``, and ``EPICS_PVA_NAME_SERVERS`` if set, and skips
+``SPVA_CERTMON`` if a GET of ``CERT:ROOT`` fails within 10 seconds. The
+in-process ``SPVA_CERTMON`` server and client reach that PVACMS only through
+``EPICS_PVA_NAME_SERVERS``, so set it to the PVACMS address, as in
+``EPICS_PVA_NAME_SERVERS=127.0.0.1:5075``. Without it, ``pvxperf`` stops with
+``Error: pvxs GET INIT timeout for PVXPERF:SPVA_CERTMON:BENCH`` and exits ``1``.
 
-Network Architecture
-^^^^^^^^^^^^^^^^^^^^
+Addresses and ports
+^^^^^^^^^^^^^^^^^^^
 
-**Loopback Server Configuration**
+The in-process servers listen on ``127.0.0.1``, on broadcast and server ports
+the system assigns. In the ``SPVA`` modes they also listen for TLS on port 5076,
+or on a port the system assigns if 5076 is in use.
 
-``PVXS_PVA``, ``SPVA``, and ``SPVA_CERTMON`` servers use ``loopbackServerConfig()``, which binds
-to ``127.0.0.1`` on ephemeral ports with ``auto_beacon=false``. This is intentionally not
-``Config::isolated()`` — the pvxs ``isolated()`` method disables certificate status checking,
-which would defeat the ``SPVA_CERTMON`` benchmark.
-
-**SPVA_CERTMON Inner Client Discovery**
-
-When pvxs creates a TLS server or client with ``disableStatusCheck(false)``, it internally
-creates a plain-PVA inner client for cert status monitoring. The inner client config is derived
-from the outer config.
-
-``loopbackServerConfig(kPvacmsUdpPort=15076)`` injects ``127.0.0.1:15076`` into
-``beaconDestinations``, which propagates to the inner client's ``addressList``, allowing it to
-discover PVACMS.
+A pvxs server or client with TLS configured starts an inner client, with TLS
+off, to read certificate status. A server's inner client searches the server's
+beacon destinations, so for ``SPVA_CERTMON`` with ``--setup-cms``, ``pvxperf``
+adds ``127.0.0.1:15076`` to them, and the inner client finds the PVACMS child.
+With ``--external-cms``, the phase timing server for ``SPVA_CERTMON`` takes its
+settings from the environment instead.
 
 .. list-table::
    :widths: 40 20 20 20
    :header-rows: 1
 
    * - Component
-     - UDP
-     - TCP
-     - TLS
+     - Broadcast port
+     - Server port
+     - TLS port
    * - PVACMS child
      - 15076
      - 15075
      - 15076
-   * - Benchmark server
-     - ephemeral
-     - ephemeral
-     - ephemeral
+   * - In-process benchmark server
+     - Assigned
+     - Assigned
+     - 5076, or assigned
 
-.. _benchmark_results:
-
-Benchmark Results
-^^^^^^^^^^^^^^^^^
-
-The following results were collected on Apple Silicon using the command:
-
-.. code-block:: shell
-
-   pvxperf --setup-cms \
-       --modes ca,epics_pva,pvxs_pva,spva,spva_certmon \
-       --sizes 1,10,100,1000,10000,100000 \
-       --parallelism 1,10,100,1000 \
-       --samples 1000 --warmup 100 \
-       --output /tmp/pvxperf_results.csv \
-       --benchmark-phases --phase-iterations 50 \
-       --phase-output /tmp/pvxperf_phases.csv
-
-**Environment**
-
-.. list-table::
-   :widths: 30 70
-
-   * - Platform
-     - macOS darwin-aarch64 (Apple Silicon)
-   * - EPICS Base
-     - R7.0.10
-   * - PVXS
-     - 1.4.1
-   * - OpenSSL
-     - 3.6.1
-   * - Transport
-     - loopback (127.0.0.1), isolated server and client in the same process
-
-**Benchmark Configuration:** up to 1000 parallel GETs, 1000 samples per data point, 100 warm-up GETs.
-
-.. figure:: pvxperf_results.png
-   :alt: pvxperf benchmark results — sequential and parallel GET throughput across protocol modes
-   :width: 100%
-
-   Comparative GET throughput across all five protocol modes at varying payload sizes.
-   Left chart: sequential (single GET) performance. Right chart: parallel (1000 concurrent GETs) performance.
-
-**Sequential Mode (1 sequential GET) — GETs/s**
-
-.. list-table::
-   :widths: 20 20 20 20 20
-   :header-rows: 1
-
-   * - Payload
-     - CA
-     - PVA
-     - SPVA
-     - SPVA_CERTMON
-   * - 1 Double
-     - 33,264
-     - 13,792
-     - 12,435
-     - 11,457
-   * - 10 Doubles
-     - 28,135
-     - 14,861
-     - 11,549
-     - 12,848
-   * - 100 Doubles
-     - 30,757
-     - 14,866
-     - 12,984
-     - 13,221
-   * - 1K Doubles
-     - 13,951
-     - 15,821
-     - 14,053
-     - 12,588
-   * - 10K Doubles
-     - 18,546
-     - 12,510
-     - 12,410
-     - 11,818
-   * - 100K Doubles
-     - 4,192
-     - 16,659
-     - 13,174
-     - 12,853
-
-In sequential mode all protocols perform in the same order of magnitude (roughly 10,000–30,000
-GETs/s). CA leads at small payloads due to its lightweight wire format, but drops sharply at 100K
-doubles. SPVA and SPVA_CERTMON are within 5–15% of plain PVA, demonstrating that the TLS overhead
-and certificate status monitoring add minimal cost to sequential operations.
-
-**Parallel Mode (1000 parallel GETs) — GETs/getter/s**
-
-.. list-table::
-   :widths: 20 20 20 20 20
-   :header-rows: 1
-
-   * - Payload
-     - CA
-     - PVA
-     - SPVA
-     - SPVA_CERTMON
-   * - 1 Double
-     - 3,074
-     - 130,196
-     - 78,663
-     - 77,822
-   * - 10 Doubles
-     - 3,804
-     - 130,564
-     - 79,685
-     - 80,688
-   * - 100 Doubles
-     - 2,654
-     - 130,294
-     - 80,576
-     - 81,070
-   * - 1K Doubles
-     - 789
-     - 127,366
-     - 79,466
-     - 79,176
-   * - 10K Doubles
-     - 105
-     - 130,895
-     - 78,096
-     - 79,973
-   * - 100K Doubles
-     - 52
-     - 130,373
-     - 79,157
-     - 80,675
-
-Under high parallelism the picture changes dramatically. PVA throughput reaches ~130K GETs/getter/s
-and remains flat across payload sizes. SPVA and SPVA_CERTMON sustain ~79K GETs/getter/s — about
-60% of plain PVA — with the TLS overhead being the primary differentiator. Certificate status
-monitoring (SPVA_CERTMON) adds negligible additional cost compared to SPVA alone. CA throughput
-collapses to double-digit GETs/getter/s at large payloads because each ``ca_array_get()`` involves
-a full TCP round-trip per getter, whereas the pvxs ``reExecGet()`` API multiplexes all operations
-over shared connections.
-
-**Test Methodology**
-
-Each data point measures wall-clock time of individual GET operations (or batches of parallel GETs):
-
-- **Warmup Phase** — 100 GETs discarded to establish connections, fill caches, and stabilise JIT paths
-- **Measurement Phase** — 1000 timed GET samples; measures from when sent to when received
-- **Statistics** — median, mean, P25/P75/P99, min/max, coefficient of variation (CV%),
-  throughput (gets/sec derived from median latency)
-
-Build-Time IOC Paths
-^^^^^^^^^^^^^^^^^^^^
-
-The external IOC executables (used by CA, EPICS_PVA, and ``--pvxs-server external`` modes) are
-located via paths compiled into the binary at build time.  These are set in the ``Makefile`` from
-EPICS build system variables, which must be defined in ``configure/RELEASE.local``:
-
-.. list-table::
-   :widths: 45 20 15
-   :header-rows: 1
-
-   * - Makefile Variable
-     - IOC Binary
-     - Used By
-   * - ``$(EPICS_BASE)/bin/$(EPICS_HOST_ARCH)/softIoc``
-     - ``softIoc``
-     - CA
-   * - ``$(EPICS_BASE)/bin/$(EPICS_HOST_ARCH)/softIocPVA``
-     - ``softIocPVA``
-     - EPICS_PVA
-   * - ``$(PVXS)/bin/$(EPICS_HOST_ARCH)/softIocPVX``
-     - ``softIocPVX``
-     - PVXS_PVA, SPVA, SPVA_CERTMON (external mode)
-
-Run ``pvxperf --help`` to see the actual compiled-in paths.
-
-Out of Scope
+IOC programs
 ^^^^^^^^^^^^
 
-- Network-level benchmarking (application-layer only)
-- Automated chart generation (CSV feeds external tools like Excel)
-- Distributed/multi-host testing
-- Gateway topology benchmarking
+``pvxperf`` runs the IOC programs from paths compiled in from the
+``EPICS_BASE``, ``PVXS`` and ``EPICS_HOST_ARCH`` of its build. ``pvxperf --help``
+prints them:
+
+.. list-table::
+   :widths: 25 75
+   :header-rows: 1
+
+   * - Program
+     - Path
+   * - ``softIoc``
+     - ``$(EPICS_BASE)/bin/$(EPICS_HOST_ARCH)/softIoc``
+   * - ``softIocPVA``
+     - ``$(EPICS_BASE)/bin/$(EPICS_HOST_ARCH)/softIocPVA``
+   * - ``softIocPVX``
+     - ``$(PVXS)/bin/$(EPICS_HOST_ARCH)/softIocPVX``
