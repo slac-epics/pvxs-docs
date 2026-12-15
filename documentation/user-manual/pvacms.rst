@@ -287,7 +287,7 @@ default.
 
 Using this certificate an administrator can approve or deny certificates in
 the ``PENDING_APPROVAL`` state and revoke those in ``PENDING_APPROVAL``,
-``PENDING`` or ``VALID``.
+``PENDING``, ``VALID`` or ``PENDING_RENEWAL``.
 
 .. code-block:: shell
 
@@ -460,8 +460,8 @@ The default, and the only provider, is ``sqlite``.
 A standard authenticator request is refused when a certificate with the same
 subject is ``VALID``, ``PENDING_APPROVAL``, ``PENDING_RENEWAL`` or ``PENDING``,
 unless it renews that certificate: a request with the same subject and key,
-for a certificate that is due for renewal or ``PENDING_RENEWAL``, extends it
-and keeps its serial number. Subjects are compared exactly, case included, on
+for a certificate that is due for renewal or ``PENDING_RENEWAL`` and whose
+renewal deadline is before its expiry, extends it and keeps its serial number. Subjects are compared exactly, case included, on
 ``CN``, ``O``, ``C`` and the organizational units in order. PVACMS makes this
 check and stores a new certificate in one database transaction.
 

@@ -108,8 +108,9 @@ Certificate Attributes
 - ``SPVA certificate status extension``: PV name where certificate status
   can be monitored
 - ``SPVA config uri extension``: PV name where certificate configuration
-  can be monitored.  Only a certificate requested with ``-D`` carries it,
-  and the authenticator's daemon serves that PV.
+  can be monitored.  Only a certificate requested with ``-D`` or
+  ``--add-config-uri`` carries it, and the authenticator's daemon (``-D``)
+  serves that PV.
 
 Certificate States
 ------------------
@@ -210,7 +211,7 @@ The request is a PVStructure with the following fields:
         uint64_t   not_before           # validity start, seconds since 1970-01-01 UTC
         uint64_t   not_after            # requested validity end; 0 asks for the PVACMS default
         string     pub_key              # the public key, PEM encoded
-        string     config_uri_base      # set with -D: adds the configuration URI extension
+        string     config_uri_base      # set with -D or --add-config-uri: adds the configuration URI extension
         bool       no_status            # asks for a certificate without the status extension
         structure  verifier             # authenticator-specific fields
 
@@ -387,10 +388,13 @@ the expiry when there is no earlier one, and two signals:
   holder already has stay open, and new ones wait until the status is
   ``VALID`` again.
 
-To renew, send a certificate creation request for the same subject, as
-in step 2.  PVACMS extends the existing certificate: the serial number
+To renew, send a certificate creation request for the same subject, with
+the same key, as in step 2.  PVACMS extends the existing certificate when
+it is due for renewal or ``PENDING_RENEWAL``, its ``renew_by`` is before
+its expiry, and the request yields a new deadline: the serial number
 stays the same, the status returns to ``VALID``, and ``renew_by`` moves
-to the new deadline, no later than the certificate's expiry.  The reply
+to the new deadline, no later than the certificate's expiry.  PVACMS
+treats any other request as a new certificate request.  The reply
 carries no ``cert``, and the keychain stays as it is.  TLS connections
 that were waiting proceed once the status is ``VALID`` again.
 ``getCertificate()`` sends the request:
@@ -612,7 +616,7 @@ path when any of these conditions holds:
    ``EPICS_PVACMS_REQUIRE_SERVER_APPROVAL`` and
    ``EPICS_PVACMS_REQUIRE_IOC_APPROVAL`` cover client, server and IOC
    certificates, and ``EPICS_PVACMS_REQUIRE_APPROVAL`` sets all three.
-   An IOC certificate skips approval when any of the three is false.
+   Each certificate follows the setting for its own usage only.
 3. The CCR's authenticator is ``std`` and the most recent certificate
    with the same subject was approved (see :ref:`prior-approval inheritance <authnstd_prior_approval>`).
 

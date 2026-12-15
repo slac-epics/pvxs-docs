@@ -340,8 +340,8 @@ This means:
 
 While a certificate for the subject is ``PENDING``, ``PENDING_APPROVAL``, ``VALID`` or
 ``PENDING_RENEWAL``, PVACMS refuses another ``authnstd`` request for that subject with
-``Duplicate Certificate Subject``, unless the certificate is due for renewal: the request then
-renews it (see :ref:`cert_management`).
+``Duplicate Certificate Subject``, unless the request renews that certificate (see
+:ref:`cert_management`).
 
 **usage**
 
@@ -366,6 +366,7 @@ renews it (see :ref:`cert_management`).
                                                  unit first: `--ou staff --ou beamline` means staff is inside beamline
       (-c | --country) <country>                 Specify country for the certificate. Default locale setting if detectable otherwise `US`
       (-t | --time) <minutes>                    Duration of the certificate in minutes.  e.g. 30 or 1d or 1y3M2d4m
+                                                 Default set by PVACMS for the usage
       (-D | --daemon)                            Start a daemon that re-requests a certificate on expiration`
             --cert-pv-prefix <cert_pv_prefix>    Specifies the pv prefix to use to contact PVACMS.  Default `CERT`
             --add-config-uri                     Add a config uri to the generated certificate
@@ -389,8 +390,8 @@ renews it (see :ref:`cert_management`).
 The ``-t`` / ``--time`` value accepts :ref:`duration_strings`. The country defaults to ``US``.
 Without ``--force``, ``authnstd`` leaves a keychain that holds an unexpired certificate as it
 is. ``-D`` adds the configuration URI to the certificate and renews it (see
-:ref:`cert_management`); ``--add-config-uri``, which all three authenticators accept, has no
-effect.
+:ref:`cert_management`); ``--add-config-uri`` adds the configuration URI without staying
+running.
 
 A request goes to the first issuer named. With no issuer named, it goes to any PVACMS that
 answers, and only when the keychain already holds the certificate authority: otherwise

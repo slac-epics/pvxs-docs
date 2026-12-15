@@ -28,6 +28,7 @@ Public API
    api-reference-pvxs-cms-certstatus
    api-reference-pvxs-cms-certstatusfactory
    api-reference-pvxs-cms-keypair
+   api-reference-pvxs-cms-certificatestorage
 
 Expert API
 ----------
