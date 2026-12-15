@@ -1,21 +1,21 @@
-# Makefile — SPVA Documentation Build
+# Makefile - SPVA Documentation Build
 #
 # Builds Sphinx HTML documentation from RST sources, with optional
 # Doxygen extraction of C/C++ API reference from sibling repos
 # (../../epics-base, ../../pvxs, and ../../pvxs-cms relative to documentation/).
 #
 # Targets:
-#   make            — full build (mermaid + doxygen + sphinx) into $(OUTPUT_DIR)
-#   make html       — sphinx only (skip mermaid + doxygen)
-#   make mermaid    — regenerate mermaid diagrams only
-#   make doxygen    — run Doxygen for all sibling repos (xml/ + tag file)
-#   make clean      — remove build artifacts
-#   make serve      — build and serve locally on port 8000
+#   make            - full build (mermaid + doxygen + sphinx) into $(OUTPUT_DIR)
+#   make html       - sphinx only (skip mermaid + doxygen)
+#   make mermaid    - regenerate mermaid diagrams only
+#   make doxygen    - run Doxygen for all sibling repos (xml/ + tag file)
+#   make clean      - remove build artifacts
+#   make serve      - build and serve locally on port 8000
 #
 # Prerequisites:
 #   pip install sphinx breathe furo sphinx-reredirects
 #   npm install -g @mermaid-js/mermaid-cli   (or use npx)
-#   doxygen (1.9.x apt-get on linux, 1.10.x brew on macOS)
+#   doxygen (apt-get install doxygen, or brew install doxygen)
 #   sibling clones ../../epics-base (branch 7.0-secure-pvaccess), ../../pvxs (branch main),
 #   and ../../pvxs-cms (branch main)
 
@@ -66,16 +66,15 @@ $(DOC_DIR)/_images/%.png: $(DIAGRAM_DIR)/%.mmd
 	@rm -f $(PUPPETEER_CFG)
 
 # ---------------------------------------------------------------------------
-# Doxygen — C/C++ API extraction from sibling repos
+# Doxygen - C/C++ API extraction from sibling repos
 # ---------------------------------------------------------------------------
 #
-# Two runs share documentation/Doxyfile (the bulk of the configuration) and
-# layer on per-project overrides from documentation/Doxyfile-pvxs.local
-# documentation/Doxyfile-pvxs-cms.local, and documentation/Doxyfile-epics-base.local.
-# The shared file's INPUT,
-# XML_OUTPUT, GENERATE_TAGFILE, and PROJECT_NAME are intentionally empty;
-# the per-run file fills them in. Output:
-#   documentation/xml/pvxs/         (Breathe project: PVXS — default)
+# Three runs share documentation/Doxyfile (the bulk of the configuration) and
+# layer on per-project overrides from documentation/Doxyfile-pvxs.local,
+# documentation/Doxyfile-pvxs-cms.local and documentation/Doxyfile-epics-base.local.
+# The shared file's INPUT, XML_OUTPUT, GENERATE_TAGFILE and PROJECT_NAME are
+# empty; the per-run file fills them in. Output:
+#   documentation/xml/pvxs/         (Breathe project: PVXS - default)
 #   documentation/xml/pvxs-cms/     (Breathe project: PVXS_CMS)
 #   documentation/xml/epics-base/   (Breathe project: EPICS_BASE)
 #   documentation/pvxs-docs.tag     (concatenation of the three per-project tags)
@@ -89,19 +88,19 @@ doxygen: doxygen-epics-base doxygen-pvxs doxygen-pvxs-cms
 	@cd $(DOC_DIR) && cat pvxs-docs-epics-base.tag pvxs-docs-pvxs.tag pvxs-docs-pvxs-cms.tag > pvxs-docs.tag
 
 doxygen-epics-base:
-	@test -d ../epics-base || (echo "ERROR: sibling ../epics-base not present. Clone slac-epics/epics-base into the workspace (a sibling of pvxs-docs) before running doxygen." && false)
+	@test -d ../epics-base || (echo "ERROR: sibling ../epics-base not present. Clone slac-epics/epics-base-tls branch 7.0-secure-pvaccess, with submodules, beside pvxs-docs." && false)
 	@printf '\033[1;34m==>\033[0m Doxygen run: epics-base\n'
 	@mkdir -p $(DOC_DIR)/xml
 	@cd $(DOC_DIR) && { $(RAISE_STACK); } && cat Doxyfile Doxyfile-epics-base.local | doxygen -
 
 doxygen-pvxs:
-	@test -d ../pvxs || (echo "ERROR: sibling ../pvxs not present. Clone slac-epics/pvxs branch tls into the workspace (a sibling of pvxs-docs) before running doxygen." && false)
+	@test -d ../pvxs || (echo "ERROR: sibling ../pvxs not present. Clone slac-epics/pvxs-tls branch main beside pvxs-docs." && false)
 	@printf '\033[1;34m==>\033[0m Doxygen run: pvxs\n'
 	@mkdir -p $(DOC_DIR)/xml
 	@cd $(DOC_DIR) && { $(RAISE_STACK); } && cat Doxyfile Doxyfile-pvxs.local | doxygen -
 
 doxygen-pvxs-cms:
-	@test -d ../pvxs-cms || (echo "ERROR: sibling ../pvxs-cms not present. Clone slac-epics/pvxs-cms branch main into the workspace (a sibling of pvxs-docs) before running doxygen." && false)
+	@test -d ../pvxs-cms || (echo "ERROR: sibling ../pvxs-cms not present. Clone slac-epics/pvxs-cms branch main beside pvxs-docs." && false)
 	@printf '\033[1;34m==>\033[0m Doxygen run: pvxs-cms\n'
 	@mkdir -p $(DOC_DIR)/xml
 	@cd $(DOC_DIR) && { $(RAISE_STACK); } && cat Doxyfile Doxyfile-pvxs-cms.local | doxygen -

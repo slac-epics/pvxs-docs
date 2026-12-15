@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# build-docs.sh — Build PVXS HTML documentation from RST sources
+# build-docs.sh - Build PVXS HTML documentation from RST sources
 #
 # Mirrors the root Makefile. Generates Mermaid diagrams into
 # documentation/_images/, runs Doxygen against sibling epics-base / pvxs /
@@ -101,7 +101,7 @@ if ${DO_CLEAN}; then
 fi
 
 # ---------------------------------------------------------------------------
-# Step 1 — Generate Mermaid diagrams  (.mmd → .png)
+# Step 1 - Generate Mermaid diagrams  (.mmd → .png)
 # ---------------------------------------------------------------------------
 
 if ${DO_MERMAID}; then
@@ -131,14 +131,14 @@ PCFG
             ${MMDC_CMD} -i "${mmd_file}" -o "${DOC_DIR}/_images/${base_name}.png" -s 2 -p "${PUPPETEER_CFG}"
         done
     else
-        info "No Mermaid diagram specs found — skipping"
+        info "No Mermaid diagram specs found - skipping"
     fi
 else
     info "Skipping Mermaid diagram generation (--no-mermaid)"
 fi
 
 # ---------------------------------------------------------------------------
-# Step 2 — Doxygen extraction from sibling epics-base, pvxs, and pvxs-cms checkouts
+# Step 2 - Doxygen extraction from sibling epics-base, pvxs, and pvxs-cms checkouts
 # ---------------------------------------------------------------------------
 
 if ${DO_DOXYGEN}; then
@@ -162,11 +162,11 @@ if ${DO_DOXYGEN}; then
             info "  Concatenating tag files into pvxs-docs.tag"
             (cd "${DOC_DIR}" && cat pvxs-docs-epics-base.tag pvxs-docs-pvxs.tag pvxs-docs-pvxs-cms.tag > pvxs-docs.tag)
         else
-            warn "Sibling repos not present (../epics-base and/or ../pvxs and/or ../pvxs-cms) — skipping Doxygen."
+            warn "Sibling repos not present (../epics-base and/or ../pvxs and/or ../pvxs-cms) - skipping Doxygen."
             warn "Maintainer-manual API-reference pages will render with empty Breathe directives."
         fi
     else
-        warn "doxygen not found — skipping Doxygen step."
+        warn "doxygen not found - skipping Doxygen step."
         warn "Install with: brew install doxygen  (or: apt-get install doxygen)"
     fi
 else
@@ -174,7 +174,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 3 — Convert SVGs via Inkscape  (.svg → _image/*.svg)
+# Step 3 - Convert SVGs via Inkscape  (.svg → _image/*.svg)
 # ---------------------------------------------------------------------------
 
 if ${DO_INKSCAPE}; then
@@ -190,7 +190,7 @@ if ${DO_INKSCAPE}; then
                 "${INKSCAPE}" -l -o "${out}" "${svg}"
             done
         else
-            warn "Inkscape not found — _image/ SVGs won't be regenerated."
+            warn "Inkscape not found - _image/ SVGs won't be regenerated."
             warn "Images in qgroup.rst may be missing. Install inkscape to fix."
         fi
     fi
@@ -199,7 +199,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 4 — Build HTML with Sphinx
+# Step 4 - Build HTML with Sphinx
 # ---------------------------------------------------------------------------
 
 if ! "${PYTHON}" -c "import sphinx" 2>/dev/null; then
