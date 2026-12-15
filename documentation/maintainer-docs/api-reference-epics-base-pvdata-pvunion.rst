@@ -3,8 +3,10 @@
 epics::pvData::PVUnion
 ======================
 
-``epics::pvData::PVUnion`` represents runtime union values and active
-member selection for union-typed process-variable fields.
+``epics::pvData::PVUnion`` is the data of a union field: one subfield whose
+type the ``Union`` allows. ``select()`` chooses the subfield by index or name
+and returns it, ``get()`` returns the selected subfield, and ``set()`` stores
+a field you supply.
 
 .. doxygenclass:: epics::pvData::PVUnion
    :project: EPICS_BASE

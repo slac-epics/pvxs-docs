@@ -21,6 +21,6 @@ over UDP and TCP.
 
 .. seealso::
 
-   - :doc:`/protocol-spec/pva` — PVAccess, the EPICS 7 successor to CA
+   - :doc:`/protocol-spec/pva`: PVAccess, the EPICS 7 successor to CA
      (pointer page).
-   - :doc:`/shared/spvaglossary` — definitions of SPVA terms used across this manual.
+   - :doc:`/shared/spvaglossary`: definitions of SPVA terms used across this manual.

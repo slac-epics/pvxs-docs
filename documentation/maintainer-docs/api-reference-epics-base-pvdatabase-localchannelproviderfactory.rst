@@ -3,8 +3,11 @@
 epics::pvDatabase::LocalChannelProviderFactory
 ==============================================
 
-``epics::pvDatabase::LocalChannelProviderFactory`` provides factory
-construction of local pvDatabase-backed channel providers.
+``epics::pvDatabase::LocalChannelProviderFactory``, defined in
+``channelProviderLocal.cpp``, is the ``ChannelProviderFactory`` that
+``getChannelProviderLocal()`` registers under the name ``local``.
+``sharedInstance()`` creates the single ``ChannelProviderLocal`` on first use;
+``newInstance()`` throws ``std::logic_error``.
 
 .. doxygenclass:: epics::pvDatabase::LocalChannelProviderFactory
    :project: EPICS_BASE

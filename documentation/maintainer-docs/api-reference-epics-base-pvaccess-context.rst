@@ -3,8 +3,10 @@
 epics::pvAccess::Context
 ========================
 
-``epics::pvAccess::Context`` is the core API object representing process
-context and shared runtime state in EPICS pvAccess.
+``epics::pvAccess::Context`` is an internal interface through which pvAccess
+transports reach the client or server context that owns them: its timer,
+transport registry, configuration, channels and search transport. epics-base
+does not install its header, ``pv/remote.h``.
 
 .. doxygenclass:: epics::pvAccess::Context
    :project: EPICS_BASE

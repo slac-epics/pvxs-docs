@@ -3,8 +3,8 @@
 pvxs::server::MonitorStat
 =========================
 
-``pvxs::server::MonitorStat`` describes monitor-side statistical and
-state information for diagnostics and tuning.
+``pvxs::server::MonitorStat`` holds the queue, flow-control window and state of
+one subscription, filled in by ``MonitorControlOp::stats()``.
 
 .. doxygenstruct:: pvxs::server::MonitorStat
    :members:

@@ -3,8 +3,9 @@
 epics::pvData::Alarm
 ====================
 
-``epics::pvData::Alarm`` models alarm severity/status/message fields used
-by normative and custom structured data.
+``epics::pvData::Alarm`` holds the values of an alarm structure: ``severity``,
+``status`` and ``message``. Use it with ``PVAlarm`` to copy those values to and
+from the ``alarm`` field of a ``PVStructure``.
 
 .. doxygenclass:: epics::pvData::Alarm
    :project: EPICS_BASE

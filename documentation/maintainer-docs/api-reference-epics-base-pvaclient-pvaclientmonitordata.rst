@@ -3,8 +3,9 @@
 epics::pvaClient::PvaClientMonitorData
 ======================================
 
-``epics::pvaClient::PvaClientMonitorData`` provides monitor-update data
-accessors for high-level pvaClient monitor consumers.
+``epics::pvaClient::PvaClientMonitorData`` holds the data that a
+``PvaClientMonitor`` returns. It adds to ``PvaClientData`` the overrun
+``BitSet``, which marks the fields that changed more than once.
 
 .. doxygenclass:: epics::pvaClient::PvaClientMonitorData
    :project: EPICS_BASE

@@ -3,8 +3,9 @@
 epics::pvDatabase::PVRecordClient
 =================================
 
-``epics::pvDatabase::PVRecordClient`` represents client registration and
-interaction hooks for record lifecycle and updates.
+``epics::pvDatabase::PVRecordClient`` is the interface of code that uses a
+record. Its one method, ``detach()``, runs when the record is removed.
+Register it with ``PVRecord::addPVRecordClient()``.
 
 .. doxygenclass:: epics::pvDatabase::PVRecordClient
    :project: EPICS_BASE

@@ -45,8 +45,9 @@ Expert API
 
 .. warning::
 
-   Expert API is for expert use only. It can change at any time and is
-   not supported for production use.
+   The Expert API is not intended for general use and can change
+   incompatibly in a minor release. It exists only when you define
+   ``PVXS_ENABLE_EXPERT_API`` before you include any pvxs header.
 
 .. toctree::
    :maxdepth: 1

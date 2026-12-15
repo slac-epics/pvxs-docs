@@ -3,8 +3,10 @@
 epics::nt::NTEnum
 =================
 
-``epics::nt::NTEnum`` defines normative enum-typed structure helpers for
-enumerated process-variable payloads.
+``epics::nt::NTEnum`` wraps a ``PVStructure`` of type ``epics:nt/NTEnum:1.0``:
+an enumerated ``value`` (``index`` and ``choices``) with optional
+``descriptor``, ``alarm`` and ``timeStamp`` fields. Build one with
+``createBuilder()``, or check and wrap an existing structure with ``wrap()``.
 
 .. doxygenclass:: epics::nt::NTEnum
    :project: EPICS_BASE

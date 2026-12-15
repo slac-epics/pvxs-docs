@@ -3,8 +3,10 @@
 epics::nt::NTScalarMultiChannel
 ===============================
 
-``epics::nt::NTScalarMultiChannel`` defines scalar-focused multi-channel
-normative structures and helper methods.
+``epics::nt::NTScalarMultiChannel`` wraps a ``PVStructure`` of type
+``epics:nt/NTScalarMultiChannel:1.0``, which has the fields of
+``NTMultiChannel`` except that ``value`` is a scalar array of one type,
+``double`` unless the builder sets another.
 
 .. doxygenclass:: epics::nt::NTScalarMultiChannel
    :project: EPICS_BASE

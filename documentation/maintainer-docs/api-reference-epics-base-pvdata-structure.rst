@@ -3,8 +3,9 @@
 epics::pvData::Structure
 ========================
 
-``epics::pvData::Structure`` models composed field schemas and is the
-schema-side counterpart to runtime ``PVStructure`` values.
+``epics::pvData::Structure`` is the type of a structure: a type identifier and
+an ordered list of named fields, read with ``getField()``, ``getFieldIndex()``
+and ``getFieldNames()``. A ``PVStructure`` holds data of this type.
 
 .. doxygenclass:: epics::pvData::Structure
    :project: EPICS_BASE

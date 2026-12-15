@@ -3,8 +3,11 @@
 pvxs::client::ConnectBuilder
 ============================
 
-``pvxs::client::ConnectBuilder`` provides the fluent API for client
-connection setup before operation execution.
+``pvxs::client::ConnectBuilder``, returned by ``Context::connect()``, adds a
+PV to the client's channel cache ahead of the operations that use it. Set the
+``onConnect()`` and ``onDisconnect()`` callbacks, then call ``exec()``. The
+cache keeps the channel while you hold the returned ``Connect``, which you can
+also poll with ``connected()``.
 
 .. doxygenclass:: pvxs::client::ConnectBuilder
    :members:

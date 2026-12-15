@@ -3,8 +3,10 @@
 epics::pvAccess::ChannelGet
 ===========================
 
-``epics::pvAccess::ChannelGet`` defines get-operation semantics and data
-retrieval callback flows for pvAccess channels.
+``epics::pvAccess::ChannelGet`` is the get operation that
+``Channel::createChannelGet()`` returns. Each ``get()`` reports its result
+through ``ChannelGetRequester::getDone()``; the requester owns the delivered
+``PVStructure`` until the next ``get()`` or a disconnect.
 
 .. doxygenclass:: epics::pvAccess::ChannelGet
    :project: EPICS_BASE

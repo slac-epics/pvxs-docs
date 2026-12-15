@@ -3,8 +3,11 @@
 pvxs::server::ChannelControl
 ============================
 
-``pvxs::server::ChannelControl`` exposes control hooks for server channel
-state transitions and lifecycle events.
+``pvxs::server::ChannelControl`` is the handle a ``Source`` receives in
+``onCreate()`` for a channel that a client opens. Accept the channel by
+attaching handlers with ``onOp()`` (GET, PUT and GET_FIELD), ``onRPC()`` and
+``onSubscribe()``; ``onClose()`` runs when the channel closes, and ``close()``
+disconnects it.
 
 .. doxygenstruct:: pvxs::server::ChannelControl
    :members:

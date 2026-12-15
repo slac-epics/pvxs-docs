@@ -3,8 +3,10 @@
 epics::nt::NTScalar
 ===================
 
-``epics::nt::NTScalar`` defines normative scalar structure helpers used
-for consistent scalar PV representations.
+``epics::nt::NTScalar`` wraps a ``PVStructure`` of type
+``epics:nt/NTScalar:1.0``: a scalar ``value`` with optional ``descriptor``,
+``alarm``, ``timeStamp``, ``display`` and ``control`` fields. Build one with
+``createBuilder()``, or check and wrap an existing structure with ``wrap()``.
 
 .. doxygenclass:: epics::nt::NTScalar
    :project: EPICS_BASE

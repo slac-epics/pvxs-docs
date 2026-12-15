@@ -4,9 +4,11 @@ pvxs-cms API Reference
 ======================
 
 This page provides pvxs-cms API reference extracted from the pvxs-cms
-source tree.
+source tree. pvxs-cms builds programs only (``pvacms``, ``authnstd``,
+``authnkrb``, ``authnldap``, ``pvxcert`` and ``pvxperf``) and installs no
+headers or library, so these types are internal to those programs.
 
-Use the per-symbol pages below for cert-management type documentation
+Use the per-symbol pages below for certificate management type documentation
 rendered directly from Doxygen comments.
 
 Public API
@@ -32,7 +34,7 @@ Expert API
 
 .. warning::
 
-   Expert API is for expert use only. It can change at any time and is
-   not supported for production use.
+   Expert API is a pvxs term for definitions that are not intended for
+   general use and can change incompatibly in a minor release.
 
-No pvxs-cms Expert API symbols are currently included in this reference.
+pvxs-cms has no Expert API.

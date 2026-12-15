@@ -3,8 +3,11 @@
 cms::cert::PVACertificateStatus
 ===============================
 
-``cms::cert::PVACertificateStatus`` maps certificate status into the
-Secure PVAccess-facing representation consumed by clients and servers.
+``cms::cert::PVACertificateStatus`` holds a certificate's PVA status
+(``status``), ``renew_by`` and ``renewal_due``, and inherits the OCSP response
+bytes and OCSP fields of ``OCSPStatus``. PVACMS creates it with
+``CertStatusFactory::createPVACertificateStatus()``, which signs the response,
+and publishes it on the certificate status PV.
 
 .. doxygenstruct:: cms::cert::PVACertificateStatus
    :project: PVXS_CMS

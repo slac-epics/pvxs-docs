@@ -29,7 +29,7 @@ Expert API
 
 .. warning::
 
-   Expert API is for expert use only. It can change at any time and is
-   not supported for production use.
+   Expert API is a pvxs term for definitions that are not intended for
+   general use and can change incompatibly in a minor release.
 
-No epics::pvData Expert API symbols are currently included in this reference.
+epics-base has no Expert API.
