@@ -3,10 +3,10 @@
 Tools and Development Setup
 ============================
 
-This page lists every executable that comes with the SPVA repositories
-and walks through standing up a working SPVA environment from scratch.
-Read this before the cookbook sections — many of them reference these
-tools by name without re-explaining what they are.
+This page lists the executables that pvxs, pvxs-cms, and p4p provide, and
+walks through standing up a working Secure PVAccess environment from
+scratch.  Read this before the cookbook sections: many of them reference
+these tools by name without re-explaining what they are.
 
 Tools provided
 --------------
@@ -32,11 +32,19 @@ Tools provided
    * - ``pvxlist``
      - Discover servers and list PVs
    * - ``pvxvct``
-     - Virtual Cable Tester — diagnose UDP search/beacon traffic
+     - Virtual cable tester: shows the PVAccess search and beacon traffic
+       that reaches a host
+   * - ``pvxmshim``
+     - Forwards PVAccess search and beacon packets to and from an IPv4
+       multicast group, for clients and servers that do not support
+       multicast
    * - ``softIocPVX``
      - Soft IOC using the pvxs server
 
-**From pvxs-cms** (built in step 3 of :doc:`building`):
+**From pvxs-cms** (built in step 3 of :doc:`building`).  ``pvacms`` and
+the authenticators are built when ``PVXS_ENABLE_PVACMS`` is ``YES``, the
+default for host builds; ``authnkrb`` and ``authnldap`` also need
+``PVXS_ENABLE_KRB_AUTH = YES`` and ``PVXS_ENABLE_LDAP_AUTH = YES``:
 
 .. list-table::
    :widths: 20 80
@@ -45,36 +53,34 @@ Tools provided
    * - Tool
      - Purpose
    * - ``pvacms``
-     - **Certificate Management Service** — the server process that
-       acts as a Certificate Authority for your EPICS network.  It
-       issues, approves, revokes, and monitors the status of
-       certificates.  Every SPVA deployment needs at least one running
-       instance.  See :doc:`/user-manual/pvacms` for full configuration
-       reference.
+     - **Certificate Management Service**: the server process that acts
+       as a certificate authority for your EPICS network.  It issues,
+       approves, revokes, and monitors the status of certificates.  See
+       :doc:`/user-manual/pvacms` for full configuration reference.
    * - ``pvxcert``
-     - **Certificate management client** — list the certificates that
+     - **Certificate management client**: list the certificates that
        exist, query the live status of one, approve or deny pending
        requests, and revoke active ones.  See :doc:`/user-manual/cli`
        for the full option set.
    * - ``authnstd``
-     - **Standard authenticator** — requests a certificate from PVACMS
+     - **Standard authenticator**: requests a certificate from PVACMS
        using self-declared credentials (username and hostname).
        Certificates normally start in ``PENDING_APPROVAL`` and require
-       an administrator to run ``pvxcert --approve``.  Used for IOC and
-       service accounts in most deployments.
+       an administrator to run ``pvxcert --approve``.
    * - ``authnkrb``
-     - **Kerberos authenticator** — requests a certificate using a
+     - **Kerberos authenticator**: requests a certificate using a
        Kerberos ticket obtained via ``kinit``.  PVACMS verifies the
-       ticket against the KDC; certificates are issued directly to
-       ``VALID`` without administrator approval.
+       ticket with its Kerberos keytab; certificates are issued directly
+       to ``VALID`` without administrator approval.
    * - ``authnldap``
-     - **LDAP authenticator** — requests a certificate by
-       authenticating against an LDAP directory.  Certificates are
-       issued directly to ``VALID`` without administrator approval.
+     - **LDAP authenticator**: requests a certificate by authenticating
+       against a Lightweight Directory Access Protocol (LDAP) directory.
+       Certificates are issued directly to ``VALID`` without
+       administrator approval.
    * - ``pvxperf``
-     - Benchmark tool measuring GET latency and throughput across
-       protocol modes (plain PVA, SPVA, SPVA with cert-status
-       monitoring).
+     - Benchmark that measures GET throughput and latency over Channel
+       Access, the pvAccessCPP and pvxs PVAccess implementations, Secure
+       PVAccess, and Secure PVAccess with certificate status monitoring.
 
 **From p4p** (optional, step 4):
 
@@ -85,45 +91,56 @@ Tools provided
    * - Tool
      - Purpose
    * - ``pvagw``
-     - PVAccess Gateway — bridges two PVA network segments, with
+     - PVAccess Gateway: bridges two PVA network segments, with
        optional TLS on either or both sides.
 
-The full command-line reference — usage strings, all flags, examples —
-is in :doc:`/user-manual/cli`.
+The full command-line reference (usage strings, all flags, examples) is
+in :doc:`/user-manual/cli`.
 
-Standing up SPVA for development
-----------------------------------
+Standing up Secure PVAccess for development
+--------------------------------------------
 
-Running SPVA end-to-end requires three things a programmer sets up
-themselves: a running PVACMS instance, certificate keychains for each
+Running Secure PVAccess end-to-end requires three things a programmer sets
+up themselves: a running PVACMS instance, certificate keychains for each
 process, and verification that the certificates are valid.  This is
 distinct from the operator quick-start recipes in the User Manual because
 you are building and configuring the infrastructure, not just deploying
 a pre-packaged system.
 
-Step 1 — Build and start PVACMS
+Step 1: Build and start PVACMS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 PVACMS must be running before any certificate can be issued.  Build
 pvxs-cms (see :doc:`building`), then start the server.  For
-development, the minimal invocation auto-generates a self-signed CA, an
-admin keychain, and a SQLite certificate database:
+development, the minimal invocation auto-generates a self-signed
+certificate authority, an administrator keychain, and a SQLite
+certificate database:
 
 .. code-block:: shell
 
    pvacms --certs-dont-require-approval \
           --acf pvacms.acf \
-          --db  pvacms.db
+          --cert-db pvacms.db
 
 The ``--certs-dont-require-approval`` flag bypasses the
-``PENDING_APPROVAL`` gate so certificates become ``VALID`` immediately —
-useful during development to avoid a manual approval round-trip for
-every new certificate.  Remove it in production.
+``PENDING_APPROVAL`` gate so certificates become ``VALID`` immediately,
+which saves a manual approval for every new certificate during
+development.  Remove it in production.
+
+The start-up banner includes the full identifier of the certificate
+authority, which the authenticators need in step 2:
+
+.. code-block:: text
+
+   | Issuer SKID                           : a63069fad41ee40ae04a54554d952755ba38997b
 
 ``pvacms.acf`` is a standard EPICS Access Security File that controls
-who may perform administrative operations (approve, revoke, etc.).  A
-minimal development ACF that allows any ``x509``-authenticated client to
-write:
+who may perform administrative operations, such as approving and
+revoking.  If the file does not exist when PVACMS starts, PVACMS creates
+it with a policy that lets only certificates with the common name
+``admin``, issued by this certificate authority, write.  To use your own
+policy, write the file before you start PVACMS.  A minimal development
+ACF that allows any ``x509``-authenticated client to write:
 
 .. code-block:: text
 
@@ -137,33 +154,41 @@ write:
 See :doc:`/user-manual/pvacms` for the full set of ``pvacms`` options
 and production ACF examples.
 
-Step 2 — Obtain certificates for your processes
+Step 2: Obtain certificates for your processes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Each process that uses TLS needs a PKCS#12 keychain file containing its
-certificate, its private key, and the CA chain.  Use the appropriate
-``authnxxx`` tool to request a certificate from PVACMS:
+certificate, its private key, and the certificate authority chain.  Use
+the appropriate ``authnxxx`` tool to request a certificate from PVACMS.
+For a keychain that does not yet hold the certificate authority, name the
+authority with ``--issuer`` or ``EPICS_PVA_AUTH_ISSUER``, giving the
+``Issuer SKID`` from the PVACMS banner in full:
 
 .. code-block:: shell
 
-   # Client certificate — written to $EPICS_PVA_TLS_KEYCHAIN
-   # (default: ~/.config/pva/1.5/client.p12)
+   export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
+
+   # Client certificate: written to $EPICS_PVA_TLS_KEYCHAIN
+   # (default ${XDG_CONFIG_HOME}/pva/1.5/client.p12)
    authnstd -u client -n myapp -o mysite.example.com
 
-   # Server / IOC certificate — written to $EPICS_PVAS_TLS_KEYCHAIN
-   # (default: ~/.config/pva/1.5/server.p12)
+   # Server or IOC certificate: written to $EPICS_PVAS_TLS_KEYCHAIN
+   # (default ${XDG_CONFIG_HOME}/pva/1.5/server.p12)
    authnstd -u ioc -n myioc -o mysite.example.com
 
 Each ``authnxxx`` invocation:
 
 1. Generates or reuses the key pair already in the keychain file.
-2. Submits a Certificate Creation Request (CCR) to PVACMS.
-3. Receives the signed certificate and writes it, together with the CA
-   trust chain, into the keychain file.
+2. Submits a certificate creation request to PVACMS.
+3. Receives the signed certificate and writes it, together with the
+   certificate authority chain, into the keychain file.
+
+If the keychain already holds a certificate that has not expired, the tool
+keeps it and logs a warning; pass ``--force`` to request a new one.
 
 The required bag layout and X.509 extensions are specified in
 :doc:`/protocol-spec/spva` §4.1 and §4.2.  The ``authnxxx`` tools are
-a convenience — certificates can equally be created manually when
+a convenience: certificates can equally be created manually when
 PVACMS is not available, using OpenSSL or Java keytool as shown below.
 See :doc:`cert-management` for the programmatic C++ flow.
 
@@ -173,22 +198,21 @@ Creating keychain files manually (without PVACMS)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Use this procedure when you do not have a PVACMS instance, are
-integrating with an existing PKI, or are writing tests that need
-certificates without standing up a full SPVA infrastructure.
+integrating with an existing public key infrastructure, or are writing
+tests that need certificates without standing up a full Secure PVAccess
+infrastructure.
 
 .. note::
 
-   Certificates created this way will not carry the
-   ``SPvaCertStatusURI`` extension, so pvxs will not subscribe to
-   a certificate-status PV for them.  As a consequence, neither the
-   revocation mechanism nor the renewal mechanism (``renewal_due``
-   hint and ``PENDING_RENEWAL`` state) will apply — those features
-   depend on an active cert-status subscription.  This is acceptable
+   Certificates created this way carry no ``SPvaCertStatusURI``
+   extension, so pvxs subscribes to no certificate status PV for them,
+   and revocation and renewal (the ``renewal_due`` flag and the
+   ``PENDING_RENEWAL`` status) do not apply to them.  This is acceptable
    for development and testing.
 
 **Using OpenSSL**
 
-*Step 1 — Create a development CA:*
+*Step 1. Create a development certificate authority:*
 
 .. code-block:: shell
 
@@ -200,7 +224,7 @@ certificates without standing up a full SPVA infrastructure.
        -addext "subjectKeyIdentifier=hash" \
        -out ca.crt
 
-*Step 2 — Issue a client certificate:*
+*Step 2. Issue a client certificate:*
 
 .. code-block:: shell
 
@@ -217,7 +241,7 @@ certificates without standing up a full SPVA infrastructure.
            'authorityKeyIdentifier=keyid:always,issuer:always') \
        -out client.crt
 
-*Step 3 — Issue a server certificate:*
+*Step 3. Issue a server certificate:*
 
 .. code-block:: shell
 
@@ -234,10 +258,10 @@ certificates without standing up a full SPVA infrastructure.
            'authorityKeyIdentifier=keyid:always,issuer:always') \
        -out server.crt
 
-*Step 4 — Issue an IOC certificate (client + server):*
+*Step 4. Issue an IOC certificate (client and server):*
 
 An IOC acts as both a TLS server (serving PVs) and a TLS client
-(connecting to PVACMS for cert-status).  It requires both
+(connecting to PVACMS for certificate status).  It requires both
 ``clientAuth`` and ``serverAuth`` in Extended Key Usage:
 
 .. code-block:: shell
@@ -255,42 +279,73 @@ An IOC acts as both a TLS server (serving PVs) and a TLS client
            'authorityKeyIdentifier=keyid:always,issuer:always') \
        -out ioc.crt
 
-*Step 5 — Assemble into PKCS#12:*
+*Step 5. Assemble into PKCS#12:*
 
 .. code-block:: shell
 
-   # Identity keychain (private key + certificate + CA chain)
+   # Identity keychain (private key, certificate, and certificate authority chain)
    openssl pkcs12 -export \
        -name "myapp" \
        -inkey client.key -in client.crt -certfile ca.crt \
        -passout pass:mypassword \
        -out client.p12
 
-   # Trust-anchor-only (no private key — for clients needing only the CA)
+   # Trust anchor only (no private key), for clients that need only the
+   # certificate authority
    openssl pkcs12 -export -nokeys \
        -in ca.crt -passout pass: -out ca-trust.p12
 
-*Step 6 — Verify:*
+To use a password-protected keychain, append ``;`` and the password to the
+keychain variable, for example
+``EPICS_PVA_TLS_KEYCHAIN="client.p12;mypassword"``.  A pvxs client whose
+keychain holds no certificate, such as ``ca-trust.p12``, uses TLS with
+server-only authentication.
+
+*Step 6. Verify:*
 
 .. code-block:: shell
 
    openssl pkcs12 -in client.p12 -nokeys -passin pass:mypassword \
        2>/dev/null | openssl x509 -noout -text | grep -A4 "Key Usage"
 
-   # Or use pvxcert to inspect the file contents (-X dumps the full certificate).
-   # Note: PVACMS will report the certificate serial number as unknown because
-   # this certificate was created manually and was never registered with PVACMS.
-   pvxcert -X -f client.p12 -p
+   # Or print the certificate details with pvxcert, which asks for the
+   # password (-p)
+   pvxcert -f client.p12 -p
+
+``pvxcert`` prints the certificate details and, because a certificate made
+this way names no status PV, reports its online status as not configured:
+
+.. code-block:: text
+
+   Enter password:
+   Certificate Details:
+   ============================================
+
+   Certificate ID : bab03eef:252600878489203341948303452696675477337691541509
+   Entity Subject : CN=myapp, O=dev.example.com
+   Issuer Subject : CN=SPVA Dev Root CA, O=dev.example.com
+   Valid From     : 2026-12-14 17:01:37 UTC
+   Expires On     : 2027-12-14 17:01:37 UTC
+   --------------------------------------------
+   Primary Root CA         : CN=SPVA Dev Root CA, O=dev.example.com
+   Online Certificate Status:
+   ============================================
+   Not configured: Failed to find Certificate-Status-PV extension in certificate.
 
 ----
 
 **Using Java keytool**
 
 Java keytool can create PKCS#12 keystores natively (``-storetype PKCS12``).
-This is the natural choice when the certificates will be consumed by
-Phoebus or other Java-based EPICS clients.
+Java finds a certificate authority in a PKCS#12 file only when the file
+marks it as trusted, and Phoebus also trusts the authorities in the chain of
+the file's private key.  keytool marks the certificate authority it imports
+in step 5, as the ``authnxxx`` tools do.  The OpenSSL identity keychain
+above carries the authority in its key's chain, so Phoebus trusts it; the
+OpenSSL trust anchor file marks nothing, so Java finds no certificate in it
+unless you add ``-jdktrust anyExtendedKeyUsage`` (OpenSSL 3.2 or later).
 
-*Step 1 — Create a CA key pair:*
+*Step 1. Create a certificate authority key pair:*
 
 .. code-block:: shell
 
@@ -306,7 +361,7 @@ Phoebus or other Java-based EPICS clients.
      -storepass capassword \
      -keypass capassword
 
-*Step 2 — Export the CA certificate:*
+*Step 2. Export the certificate authority certificate:*
 
 .. code-block:: shell
 
@@ -317,7 +372,7 @@ Phoebus or other Java-based EPICS clients.
      -rfc \
      -file ca.crt
 
-*Step 3 — Generate entity key pair and CSR:*
+*Step 3. Generate the entity key pair and certificate signing request:*
 
 .. code-block:: shell
 
@@ -339,7 +394,7 @@ Phoebus or other Java-based EPICS clients.
      -keypass clientpass \
      -file client.csr
 
-*Step 4 — CA signs the CSR with the correct extensions:*
+*Step 4. Sign the request with the correct extensions:*
 
 For a client certificate (``clientAuth`` only):
 
@@ -372,11 +427,14 @@ For an IOC certificate (both roles):
    -ext "ku:critical=digitalSignature,keyEncipherment" \
    -ext "eku=clientAuth,serverAuth"
 
-*Step 5 — Import the CA and signed certificate into the keystore:*
+keytool adds the subject key identifier and authority key identifier
+extensions itself, as the OpenSSL steps above do explicitly.
+
+*Step 5. Import the certificate authority and the signed certificate into the keystore:*
 
 .. code-block:: shell
 
-   # Import CA as a trusted certificate
+   # Import the certificate authority as a trusted certificate
    keytool -importcert \
      -alias ca \
      -keystore client.p12 \
@@ -393,22 +451,13 @@ For an IOC certificate (both roles):
      -file client-signed.crt \
      -noprompt
 
-*Step 6 — Verify:*
+*Step 6. Verify:*
 
 .. code-block:: shell
 
    keytool -list -v -keystore client.p12 -storepass clientpass
 
-.. note::
-
-   keytool does not automatically add Subject Key Identifier or
-   Authority Key Identifier extensions via ``-gencert``.  pvxs
-   requires both extensions (§4.2 of the SPVA specification).
-   If strict compliance is required, use OpenSSL to sign the CSR
-   (Step 4 in the OpenSSL procedure above) even when the keystore
-   is otherwise managed with keytool.
-
-Step 3 — Verify and manage certificates
+Step 3: Verify and manage certificates
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Use ``pvxcert`` to confirm that a certificate is ``VALID`` before
@@ -416,13 +465,10 @@ starting your processes:
 
 .. code-block:: shell
 
-   # Check the certificate at $EPICS_PVA_TLS_KEYCHAIN (no arguments)
-   pvxcert
+   # Show a keychain's certificate and its live status
+   pvxcert -f "${XDG_CONFIG_HOME:-$HOME/.config}/pva/1.5/server.p12"
 
-   # Check a specific keychain file
-   pvxcert -f ~/.config/pva/1.5/server.p12
-
-   # Check by certificate ID (issuer:serial)
+   # Show the live status of a certificate by its identifier (issuer:serial)
    pvxcert 27975e6b:07246297371190731775
 
    # Approve a pending certificate (if --certs-dont-require-approval is not set)
@@ -430,6 +476,10 @@ starting your processes:
 
    # Revoke a certificate
    pvxcert --revoke 27975e6b:07246297371190731775
+
+``pvxcert --review-pending`` and ``pvxcert --review-issued`` go through
+certificates one at a time; see :doc:`/user-manual/cli` for them and for
+the exit codes of ``pvxcert``.
 
 Listing certificates
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -452,7 +502,17 @@ so ``pvxcert --list | ...`` carries only the table.
 
 The columns are the certificate identifier, what the certificate is for, its
 subject, its status, when it expires, when it was issued, when its status last
-changed, when it must be renewed by, and the request identifier.
+changed, when it must be renewed by, and the request identifier.  As the
+administrator, the table looks like this:
+
+.. code-block:: text
+
+   Certificate                    Type       Subject                                                                                    Status            Expires                  Issued                   Status changed           Renew by                 Request
+   a63069fa:10725356834836835769  CLIENT     CN=alice,O=host.example.org,C=US                                                           PENDING_APPROVAL  2027-06-14 16:13:04 UTC  2026-12-14 16:13:04 UTC  2026-12-14 16:13:04 UTC  2027-06-14 16:13:04 UTC  SEJYGWCM57PBEPN7
+   a63069fa:14865779474896448473  IOC        CN=PVACMS Service,OU=EPICS PVA Certificate Management Service,O=certs.epics.org,C=US       VALID             2030-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2030-12-14 16:12:56 UTC
+   a63069fa:04178412689859943452  CLIENT     CN=admin,C=US                                                                              VALID             2027-06-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2027-06-14 16:12:56 UTC
+   a63069fa:07309106434483814638  CERT_AUTH  CN=EPICS Root Certificate Authority,OU=EPICS Certificate Authority,O=certs.epics.org,C=US  VALID             2030-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2030-12-14 16:12:56 UTC
+   a63069fa:07309106434483814638  ROOT_AUTH  CN=EPICS Root Certificate Authority,OU=EPICS Certificate Authority,O=certs.epics.org,C=US  VALID             2030-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2026-12-14 16:12:56 UTC  2030-12-14 16:12:56 UTC  SELF
 
 What the certificate is for is one word:
 
@@ -504,23 +564,31 @@ returns the identifier already issued rather than a new one.
 
 The identifier is 16 characters drawn from the digits and the letters less
 ``I``, ``L``, ``O`` and ``U``, the four a reader mistakes for ``1``, ``1``,
-``0`` and ``V``. It is shown to the requester in four groups of four and stored
-whole; either form is accepted wherever one is typed, and case is ignored.
+``0`` and ``V``. The requester sees it in four groups of four, as in
+``SEJY-GWCM-57PB-EPN7``, and the listing shows it whole, as in
+``SEJYGWCM57PBEPN7``.
 
 It reaches the requester encrypted to the key that asked and signed by the
-certificate authority, and the requesting tool checks the signature against an
-authority the keychain already held before it decrypts anything. What that
-establishes is narrow: an identifier arrives only if the key in the request was
-the key the authority answered, so a key substituted in transit produces no
-identifier and no approval request rather than a silent success. It does not
-make the rest of the exchange confidential, it is not a secret once it has been
-emailed, and it cannot make an administrator compare it.
+certificate authority.  Before it decrypts anything, the requesting tool
+checks the signature against the matching certificate authority the
+keychain already holds or, if it holds none, against the one delivered in
+the reply, once that one matches the issuer named with ``--issuer`` or
+``EPICS_PVA_AUTH_ISSUER``.
+What that establishes is narrow: an identifier arrives only if the key in
+the request was the key the authority answered, so a key substituted in
+transit produces no identifier and no approval request rather than a silent
+success. It does not make the rest of the exchange confidential, it is not
+a secret once it has been emailed, and it cannot make an administrator
+compare it.
 
-Rows come back with the most recently created certificate first. That order is
-the server's, and ``pvxcert`` prints it unchanged. The time a row was created is
-recorded once and never updated, so an update does not move a row out from under
-someone about to act on it. A certificate loaded from a keychain file rather than
-issued here has no knowable creation time, so its start of validity is used.
+Rows come back with the most recently created certificate first, and the
+trust anchor row (``ROOT_AUTH``) last.  A root that this manager issued
+appears twice: as its own certificate (``CERT_AUTH``) and as the trust
+anchor.  That order is the server's, and ``pvxcert`` prints it unchanged.
+The time a row was created is recorded once and never updated, so an update
+does not move a row out from under someone about to act on it. A certificate
+loaded from a keychain file rather than issued here has no knowable creation
+time, so its start of validity is used.
 
 Every date is written year first and in UTC, as ``2026-08-01 10:31:21 UTC``,
 always 23 characters. Written that way a date sorts chronologically as plain
@@ -544,11 +612,15 @@ colons - a certificate identifier and a clock time both do. Several values for
 one field are separated by ``|`` and mean any of them. Tests join with ``and``,
 ``or`` and ``not``, and group with brackets; ``not`` binds tightest, then
 ``and``, then ``or``, which is how the words group when the expression is read
-aloud. The joining words, the field names and the status names ignore case.
+aloud. The joining words, the field names, the status names, and the values
+ignore case.
 
 The fields are ``id``, ``serial``, ``issuer``, ``name``, ``org``, ``unit``,
-``country``, ``state``, ``issued``, ``expires``, ``renew_by``, ``changed``, and
-the ``_before`` and ``_after`` forms of each date field.
+``country``, ``state``, ``type``, and the dates ``issued``, ``expires``,
+``renew_by`` and ``changed``.  Each date also has a ``_before`` and an
+``_after`` form: ``issued_before``, ``issued_after``, ``expires_before``,
+``expires_after``, ``renew_before``, ``renew_after``, ``changed_before`` and
+``changed_after``.
 
 Comparisons are separate field names rather than operators inside a test.
 ``expires_before:`` reads better than a symbol, and the symbols one would use
@@ -589,9 +661,11 @@ expression with a caret under the place, and says what to do:
 
    There is no field called "orgg".
    Did you mean "org"?
+   Fields: id, serial, issuer, name, org, unit, country, state, issued, expires,
+   renew_by, changed, and the before and after forms such as expires_before.
 
-The expression applies to ``--list`` only. The standing views below take no
-arguments.
+The expression applies to ``--list`` and ``--review-issued``; with any other
+operation, ``pvxcert`` exits 3.  The standing views below take no arguments.
 
 Standing views for a display
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -618,18 +692,24 @@ needs no support written for it:
      - everyone
      - certificates expiring inside the server's window
 
-``CERT`` above is the configured prefix. The window the expiring view uses is a
-server setting, thirty days by default, and is stated in that view's column
-labels so a reader can see what they are looking at.
+``CERT`` above is the configured prefix.  Each view also answers under an
+issuer-qualified name, such as ``CERT:LIST:a63069fa:ALL``; use that form
+when more than one PVACMS is reachable.  The window the expiring view uses
+is set by ``EPICS_PVACMS_CERT_LIST_EXPIRY_WINDOW``, in seconds, thirty
+days by default, and is stated in that view's column label, as in
+``Expires (within 30 days)``.
 
 The channels take no arguments. A display tool can parse only a field clause
 out of a channel name, so there is nowhere to put one; anything needing a
-parameter goes to the one-shot call that ``--list`` uses.
+parameter goes to the one-shot RPC that ``--list`` calls, ``CERT:LIST``,
+which takes the expression in ``query.where``.
 
 Each view sends every matching row rather than a page at a time, because a
 display filters in a script over the table it already holds and a page would
-let a search see one page only. A burst of changes is collapsed into one or two
-posts rather than one per change; a change is delayed by that, never dropped.
+let a search see one page only. A burst of changes is collapsed into one or
+two posts rather than one per change; a change is delayed by that, never
+dropped.  ``EPICS_PVACMS_CERT_LIST_MIN_POST_INTERVAL`` sets the shortest gap
+between posts, 2 seconds by default.
 
 The certificate identifier column is exactly the form a status channel name
 accepts, so a display can build ``CERT:STATUS:`` plus that column and write a

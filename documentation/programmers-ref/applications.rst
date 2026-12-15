@@ -7,14 +7,17 @@ This page is a practical cookbook for the most common tasks when writing
 EPICS applications and services using pvxs (C++), P4P (Python), or Phoebus
 ``core-pva`` (Java).
 
-SPVA does not require a different application API for ordinary get, put,
-monitor, and RPC operations. You write a client or server in the normal way,
-then enable secure transport by providing keychains and TLS configuration
-through the process environment or the language binding's configuration
-objects (see :doc:`configuration`).
+Secure PVAccess does not require a different programming interface for
+ordinary get, put, monitor, and RPC operations. You write a client or
+server in the normal way, then enable secure transport by providing
+keychains and TLS configuration through the process environment or the
+language binding's configuration objects (see :doc:`configuration`).
 
-The same TLS environment variables (``EPICS_PVA_TLS_KEYCHAIN``,
-``EPICS_PVAS_TLS_KEYCHAIN``, etc.) work across all three implementations.
+The keychain variables ``EPICS_PVA_TLS_KEYCHAIN`` and
+``EPICS_PVAS_TLS_KEYCHAIN`` work in all three implementations. Each takes a
+file path, optionally followed by ``;`` and the keychain password. pvxs and
+P4P also read ``EPICS_PVA_TLS_OPTIONS`` and ``EPICS_PVAS_TLS_OPTIONS``;
+Phoebus reads only ``client_cert=require`` from ``EPICS_PVAS_TLS_OPTIONS``.
 A PKCS#12 keychain file produced by any of the ``authnxxx`` certificate
 tools works unchanged with C++, Python, and Java clients.  For a map of
 all available tools and a step-by-step guide to standing up PVACMS and
@@ -81,13 +84,14 @@ server replies or the timeout expires.
 Simple PUT
 ----------
 
-Write a new value to a PV.  These examples show scalar assignment; structured
-PVs (NTScalar, NTArray, etc.) work the same way by specifying a field path.
+Write a new value to a PV.  These examples write the ``value`` field; the
+C++ and Java calls take the path of the field to write.
 
 **C++**
 
 .. code-block:: c++
 
+   #include <iostream>
    #include <pvxs/client.h>
 
    auto ctxt = pvxs::client::Context::fromEnv();
@@ -97,7 +101,7 @@ PVs (NTScalar, NTArray, etc.) work the same way by specifying a field path.
            .exec()
            ->wait(5.0);
    } catch (const pvxs::client::RemoteError& e) {
-       // Server rejected the PUT (e.g. access denied)
+       // Server rejected the PUT (for example, access denied)
        std::cerr << "PUT rejected: " << e.what() << "\n";
    }
 
@@ -131,15 +135,23 @@ PVs (NTScalar, NTArray, etc.) work the same way by specifying a field path.
 Monitoring a PV
 ---------------
 
-Subscribe to value changes.  The callback fires for every update until the
-subscription is cancelled or the channel disconnects.
+Subscribe to value changes.
 
 **C++**
 
+pvxs calls the ``event`` callback when the subscription's queue goes from
+empty to not empty. Call ``pop()`` until it returns an empty ``Value``:
+until then, no further callback arrives. A disconnect queues a
+``Disconnect``, and the subscription resumes when the channel reconnects.
+``Finished`` means the server ended the subscription; it derives from
+``Disconnect``, so catch it first.
+
 .. code-block:: c++
 
-   #include <iostream>
+   #include <atomic>
    #include <csignal>
+   #include <iostream>
+   #include <epicsThread.h>
    #include <pvxs/client.h>
    #include <pvxs/log.h>
 
@@ -151,21 +163,26 @@ subscription is cancelled or the channel disconnects.
 
        auto sub = ctxt.monitor("MY:PV")
            .event([](pvxs::client::Subscription& s) {
-               try {
-                   auto val = s.pop();
-                   std::cout << "Update: " << val << "\n";
-               } catch (const pvxs::client::Disconnect&) {
-                   std::cout << "Disconnected\n";
-               } catch (const pvxs::client::Finished&) {
-                   running = false;
-               } catch (const std::exception& e) {
-                   std::cerr << "Error: " << e.what() << "\n";
+               while (true) {
+                   try {
+                       auto val = s.pop();
+                       if (!val)
+                           break;  // queue empty
+                       std::cout << "Update: " << val << "\n";
+                   } catch (const pvxs::client::Finished&) {
+                       running = false;
+                   } catch (const pvxs::client::Disconnect&) {
+                       std::cout << "Disconnected\n";
+                   } catch (const std::exception& e) {
+                       std::cerr << "Error: " << e.what() << "\n";
+                   }
                }
            })
            .exec();
 
-       std::signal(SIGINT, [](int){ running = false; });
-       while (running) epicsThreadSleep(0.1);
+       std::signal(SIGINT, [](int) { running = false; });
+       while (running)
+           epicsThreadSleep(0.1);
    }
 
 **Python (P4P)**
@@ -195,8 +212,8 @@ Pass ``notify_disconnect=True`` to receive ``Disconnected`` and
            time.sleep(0.1)
        sub.close()
 
-Without ``notify_disconnect=True``, ``Disconnected`` events are silently
-swallowed and your callback only sees value updates.
+Without ``notify_disconnect=True``, your callback receives only value
+updates: P4P drops ``Disconnected`` and logs ``RemoteError``.
 
 **Java (Phoebus core-pva)**
 
@@ -207,6 +224,7 @@ server ends the subscription normally:
 
    import org.epics.pva.client.*;
    import java.util.concurrent.CountDownLatch;
+   import java.util.concurrent.TimeUnit;
 
    try (PVAClient client = new PVAClient()) {
        CountDownLatch done = new CountDownLatch(1);
@@ -236,10 +254,15 @@ Error handling
 
 Common failure modes and how to handle them in each language.
 
-**C++ — RemoteError vs Timeout vs Disconnect**
+**C++: RemoteError and Timeout**
+
+By default, an operation interrupted by a disconnect is reissued after the
+channel reconnects. If no reply arrives in time, ``wait()`` throws
+``Timeout``.
 
 .. code-block:: c++
 
+   #include <iostream>
    #include <pvxs/client.h>
 
    auto ctxt = pvxs::client::Context::fromEnv();
@@ -251,12 +274,12 @@ Common failure modes and how to handle them in each language.
        // Server explicitly rejected the request
        std::cerr << "Server error: " << e.what() << "\n";
    }
-   catch (const pvxs::client::Disconnect& e) {
-       // Channel disconnected before the reply arrived
-       std::cerr << "Disconnected: " << e.what() << "\n";
+   catch (const pvxs::client::Timeout& e) {
+       // No reply within 5 seconds
+       std::cerr << "Timed out: " << e.what() << "\n";
    }
-   catch (const std::runtime_error& e) {
-       // Timeout or other local failure
+   catch (const std::exception& e) {
+       // Other local failure
        std::cerr << "Failed: " << e.what() << "\n";
    }
 
@@ -283,7 +306,7 @@ string back to the client as a ``RemoteError``:
    from p4p.client.thread import Context, RemoteError, TimeoutError, Disconnected
 
    with Context('pva') as ctxt:
-       # GET — throw=True (default): raises on error
+       # GET with throw=True (default): raises on error
        try:
            v = ctxt.get('MY:PV')
        except RemoteError as e:
@@ -291,7 +314,7 @@ string back to the client as a ``RemoteError``:
        except TimeoutError:
            print('timed out')
 
-       # GET — throw=False: returns Exception object instead of raising
+       # GET with throw=False: returns the Exception object instead of raising
        result = ctxt.get('MY:PV', throw=False)
        if isinstance(result, Exception):
            print('error:', result)
@@ -331,13 +354,15 @@ The simplest way to enforce access policy is to inspect the client's
 credentials directly in the PUT or RPC handler and call ``op->error()``
 to reject the request.  This approach is fast and requires no external
 configuration, but the policy is compiled into the executable.  To
-express policy in a malleable configuration file that can be updated
-without recompiling, use asLib with an ACF file — see the
-`Using asLib for ACF-based access control`_ section below.
+express policy in a configuration file that you can change without
+recompiling, use asLib with an ACF file, as the
+`Using asLib for ACF-based access control`_ section shows.
 
 A server-side PUT handler receives the client's credentials on every
-operation.  Check ``credentials()->isTLS``, ``method``, ``account``, or
-``roles()`` to enforce policy before applying the write.
+operation.  Check ``credentials()->isTLS``, ``method``, ``account``,
+``subject``, or ``roles()`` to enforce policy before applying the write.
+For a certificate, ``account`` is the common name and ``subject`` the
+certificate subject in the form ``CN=alice,OU=staff,O=acme,C=US``.
 
 **C++**
 
@@ -386,7 +411,8 @@ operation.  Check ``credentials()->isTLS``, ``method``, ``account``, or
 
    @pv.put
    def handle(pv, op):
-       # op.account() is the cert CN (x509) or user@host (ca)
+       # op.account() is "x509/<CN>" for a certificate, the user name
+       # for "ca", or "anonymous/anonymous"
        # op.roles() is the set of group memberships
        if 'operators' not in op.roles():
            op.done(error='Not in operators group')
@@ -399,19 +425,21 @@ operation.  Check ``credentials()->isTLS``, ``method``, ``account``, or
 **Java (Phoebus core-pva)**
 
 Override ``ServerAuthorization.hasWriteAccess()`` to control write access
-globally, or check inside the write event handler:
+globally, or check inside the write event handler. The default
+``ServerAuthorization`` refuses writes from anonymous clients.
 
 .. code-block:: java
 
-   import org.epics.pva.server.*;
+   import org.epics.pva.common.PVAAuth;
    import org.epics.pva.data.*;
+   import org.epics.pva.server.*;
 
    try (PVAServer server = new PVAServer()) {
        server.configureAuthorization(new ServerAuthorization() {
            @Override
            public boolean hasWriteAccess(String pv_name,
                                          ClientAuthentication auth) {
-               // Require x509 (TLS with client cert)
+               // Require x509 (TLS with client certificate)
                return auth.getType() == PVAAuth.x509;
            }
        });
@@ -432,14 +460,13 @@ Using asLib for ACF-based access control
 -----------------------------------------
 
 asLib is not limited to IOC processes.  Any standalone pvxs server can
-load an ACF file and evaluate it per-request, giving you a malleable
-access-control policy that can be updated by editing the ACF file and
-restarting the process — no recompile needed.  This is how PVACMS
-itself controls administrative access to its certificate-management PVs.
+load an ACF file and evaluate it for each request, so you change the
+access policy by editing the ACF file, without recompiling.  This is how
+PVACMS controls administrative access to its certificate-management PVs.
 
 .. seealso::
 
-   :ref:`acf_implementation_coverage` — which implementations support the
+   :ref:`acf_implementation_coverage`: which implementations support the
    ``METHOD``, ``AUTHORITY``, and ``PROTOCOL`` ACF predicates.
 
 Standalone server (no IOC)
@@ -447,7 +474,7 @@ Standalone server (no IOC)
 
 The pattern used by PVACMS:
 
-1. **Call** ``asInitFile()`` **once at startup**, before creating the pvxs
+1. **Call** ``asInitFile()`` **at startup**, before creating the pvxs
    server or registering any PVs.  The ACF file path comes from a
    configuration file, environment variable, or command-line flag.
 
@@ -458,20 +485,23 @@ The pattern used by PVACMS:
 
 3. **Per request, on the handler stack**, map the operation's
    credentials (``op->credentials()``) to an asLib identity with
-   ``asAddClientIdentity()`` (or ``asAddClient()`` on older base), then
-   call ``asCheckPut()`` to test write permission.  Release the client
-   handle with ``asRemoveClient()`` on scope exit (via an RAII guard).
+   ``asAddClientIdentity()``, then call ``asCheckPut()`` to test write
+   permission.  Release the client handle with ``asRemoveClient()`` on
+   every exit from the handler, with a scope guard.
 
 .. note::
 
-   This pattern uses only the access-security API from epics-base
-   (``asLib.h`` in ``Com``); it does not require the pvxsIoc library or
-   ``iocInit()``.
+   This pattern uses only the access-security functions from epics-base
+   (``asLib.h`` in ``Com``, plus ``dbBase.h`` for the ``ASL1`` level
+   constant); it does not require the pvxsIoc library or ``iocInit()``.
 
 .. code-block:: c++
 
    #include <memory>
+   #include <stdexcept>
+   #include <string>
    #include <asLib.h>
+   #include <dbBase.h>
    #include <pvxs/server.h>
    #include <pvxs/sharedpv.h>
    #include <pvxs/nt.h>
@@ -491,7 +521,7 @@ The pattern used by PVACMS:
                std::unique_ptr<pvxs::server::ExecOp>&& op,
                pvxs::Value&& val) {
 
-       // Register the ASG member once (static — lives for process lifetime).
+       // Register the ASG member once (static: lives for the process lifetime).
        static ASMEMBERPVT as_member = []() {
            ASMEMBERPVT m{};
            if (asAddMember(&m, "DEFAULT"))
@@ -499,7 +529,7 @@ The pattern used by PVACMS:
            return m;
        }();
 
-       // Per-request: map pvxs credentials to an asLib identity and check.
+       // Per request: map pvxs credentials to an asLib identity and check.
        const auto& cred = *op->credentials();
 
        // asLib wants the peer host without the port; cred.peer is
@@ -535,24 +565,26 @@ The pattern used by PVACMS:
 
    pvxs::server::Server::fromEnv().addPV("MY:PV", pv).run();
 
-``asAddClientIdentity()`` (or ``asAddClient()`` on older base) registers
-the client's identity with asLib, and ``asCheckPut()`` tests write
-permission; ``asRemoveClient()`` releases the client handle.
+``asAddClientIdentity()`` registers the client's identity with asLib,
+``asCheckPut()`` tests write permission, and ``asRemoveClient()`` releases
+the client handle.
 
-The example checks the account identity only.  To also honour ACF
-``UAG`` groups, repeat the add/check for each role returned by
-``cred.roles()`` (as the ``role/<group>`` identity) and allow the write
-if any of them passes.
+The example checks the account identity only.  To let a ``UAG`` name an
+operating system group, also add a client for each group in
+``cred.roles()`` as the identity ``role/<group>``, and allow the write if
+any of the clients may write, as PVACMS does.
 
-A minimal two-group ACF to allow ``x509``-authenticated administrators
-to write while giving everyone read-only access:
+The following minimal ACF lets the administrators in ``ADMINS`` write
+when they connect over TLS with a certificate, and lets everyone read. The
+example adds its clients at level ``ASL1``, and only ``RULE(1, ...)`` rules
+apply at that level:
 
 .. code-block:: text
 
    UAG(ADMINS) {alice, bob}
 
    ASG(DEFAULT) {
-       RULE(0, READ)
+       RULE(1, READ)
        RULE(1, WRITE) {
            UAG(ADMINS)
            METHOD("x509")
@@ -560,62 +592,59 @@ to write while giving everyone read-only access:
        }
    }
 
-To pick up ACF changes, restart the process.  There is no built-in
-runtime reload — ``asInitFile`` must be called again from the start,
-which requires a restart.  If hot-reload is needed, wire a SIGHUP
-handler to ``asFreeAll()`` followed by ``asInitFile()`` and then
-retrigger ``asAddMember()`` for each registered group.
+To apply an edited ACF file without restarting, call ``asInitFile()``
+again. It moves each ``ASMEMBERPVT`` into the group of the same name in
+the new file (or ``DEFAULT`` if the file has none), recomputes the access
+of the clients attached to it, and frees the old configuration. If the
+new file does not parse, ``asInitFile()`` returns an error and the
+previous configuration stays in force.
 
 In an IOC (pvxsIoc)
 ~~~~~~~~~~~~~~~~~~~~
 
-Inside an IOC, pvxsIoc handles steps 1–3 automatically using the
-standard EPICS ``asInitFile``/``asAddClient`` machinery driven by the
-IOC shell.  Your record-support or device-support code receives a
-populated ``ASCLIENTPVT`` and calls the check macros directly:
-
-.. code-block:: c++
-
-   #include <asLib.h>
-
-   // asLib calls this via the ASCLIENTPVT registered by pvxsIoc:
-   if (!asCheckPut(asClientPvt)) {
-       // denied
-       return S_db_noWrite;
-   }
+Inside an IOC, ``iocInit`` loads the ACF file named by ``asSetFilename``,
+and pvxsIoc checks each PUT itself, against every identity of the client:
+the account, ``role/<group>`` for each group the account belongs to and,
+with epics-base-tls, the certificate subject when it names more than the
+common name. The PUT proceeds if any of them may write; otherwise the
+client receives the error ``Put not permitted``. Record and device support
+need no access-security code.
 
 When pvxsIoc is compiled against epics-base with
-``EPICS_ASLIB_HAS_IDENTITY``, the full SPVA identity — method,
-authority, and protocol — is passed to asLib and the new ACF predicates
-(``METHOD``, ``AUTHORITY``, ``PROTOCOL``) become available:
+``EPICS_ASLIB_HAS_IDENTITY`` defined, as epics-base-tls defines it,
+pvxsIoc passes asLib the method (``x509``, ``ca`` or ``anonymous``), the
+authority and the protocol (``AS_PROTOCOL_TLS`` or ``AS_PROTOCOL_TCP``)
+with each identity, so ACF rules can use ``METHOD``, ``AUTHORITY`` and
+``PROTOCOL``.
 
-.. code-block:: c
-
-   // What pvxsIoc calls on your behalf for each client connection:
-   ASIDENTITY id = {
-       .user      = "alice",            // CN from cert, or username
-       .host      = "192.168.1.10",     // client IP
-       .method    = "x509",             // or "ca", "anonymous"
-       .authority = "EPICS Root CA",    // CA common name (x509 only)
-       .protocol  = AS_PROTOCOL_TLS     // or AS_PROTOCOL_TCP
-   };
-   asAddClientIdentity(&asClientPvt, asMemberPvt, asl, id);
-
-Without ``EPICS_ASLIB_HAS_IDENTITY`` (older epics-base), pvxsIoc falls
-back to passing ``x509/<CN>`` as the username to ``asAddClient()``,
-which preserves read/write distinctions but the new ACF predicates have
-no effect.
+Without ``EPICS_ASLIB_HAS_IDENTITY``, pvxsIoc passes a certificate
+identity to ``asAddClient()`` as the user name ``x509/<CN>``, with no
+method, authority or protocol.
 
 ----
 
-Accepting only TLS connections — rejecting plain TCP
------------------------------------------------------
+Accepting only TLS connections
+------------------------------
 
-There is no configuration flag that causes a pvxs server to refuse all
-plain-TCP connections at the transport level.  The approach is to check
-``credentials()->isTLS`` at the point where each operation arrives and
-reject it explicitly.  This accepts the TCP connection at the transport
-level but refuses operations at the application level.
+Set ``EPICS_PVAS_SERVER_PORT=NO`` (``FALSE``, ``OFF`` and ``DISABLED`` also
+work) to stop a pvxs server from opening its plaintext listener, so that it
+accepts only TLS connections. Standalone pvxs servers, IOCs, and P4P
+servers all read this setting:
+
+.. code-block:: shell
+
+   export EPICS_PVAS_SERVER_PORT=NO
+   export EPICS_PVAS_TLS_OPTIONS="client_cert=require"
+
+``client_cert=require`` makes every TLS client present a certificate.
+Without it, a server with no plaintext listener logs a warning at startup
+that anonymous TLS clients are still accepted. If TLS is also disabled, or
+pvxs was built without OpenSSL, creating the server fails with ``TCP
+disabled with TLS disabled or unavailable: no transport left to serve``.
+If the server has no keychain, it starts but logs that it is unreachable.
+
+To keep the plaintext listener but refuse particular operations, check
+``credentials()->isTLS`` where each operation arrives.
 
 For a **SharedPV**, check in the PUT handler:
 
@@ -642,23 +671,42 @@ For a **SharedPV**, check in the PUT handler:
        op->reply();
    });
 
-For a custom ``Source``, the channel-level check in ``onCreate()``
-closes the channel before any operation is submitted:
+For a custom ``Source``, check in ``onCreate()`` to refuse the channel
+before any operation:
 
 .. code-block:: c++
 
+   #include <cstring>
+   #include <memory>
+   #include <pvxs/nt.h>
+   #include <pvxs/server.h>
+   #include <pvxs/source.h>
+
+   // Serves MY:PV, read-only, to TLS clients only.
    struct TlsOnlySource : public pvxs::server::Source {
-       void onCreate(std::unique_ptr<pvxs::server::ChannelControl>&& op) override {
-           if (!op->credentials()->isTLS) {
-               op->close();    // reject non-TLS channels before any op
+       pvxs::Value value = pvxs::nt::NTScalar{pvxs::TypeCode::Float64}.create();
+
+       void onSearch(Search& search) override {
+           for (auto& name : search) {
+               if (std::strcmp(name.name(), "MY:PV") == 0)
+                   name.claim();
+           }
+       }
+
+       void onCreate(std::unique_ptr<pvxs::server::ChannelControl>&& chan) override {
+           if (chan->name() != "MY:PV")
+               return;            // not this Source's PV
+           if (!chan->credentials()->isTLS) {
+               chan->close();     // refuse the channel before any operation
                return;
            }
-           op->onOp([](std::unique_ptr<pvxs::server::ConnectOp>&& cop) {
-               cop->connect(pvxs::nt::NTScalar{pvxs::TypeCode::Float64}.create());
+           auto value = this->value;
+           chan->onOp([value](std::unique_ptr<pvxs::server::ConnectOp>&& op) {
+               op->onGet([value](std::unique_ptr<pvxs::server::ExecOp>&& get) {
+                   get->reply(value);
+               });
+               op->connect(value);
            });
-       }
-       pvxs::server::Source::List onSearch(const pvxs::server::Source::Search& op) override {
-           return {};
        }
    };
 
@@ -666,29 +714,17 @@ closes the channel before any operation is submitted:
        .addSource("tlsonly", std::make_shared<TlsOnlySource>())
        .run();
 
-.. note::
-
-   ``EPICS_PVAS_TLS_OPTIONS="client_cert=require"`` ensures that every
-   *TLS* connection presents a client certificate, but it does not refuse
-   plain-TCP connections at the transport level.  Plain-TCP clients can
-   still reach the server port.  Combine it with the handler check above.
-
 **Python (P4P)**
 
-P4P does not expose ``isTLS`` to Python-level handlers.  The nearest
-equivalent is to check the auth method — ``x509`` authentication is only
-possible over TLS, so it serves as a reliable proxy:
+P4P does not expose ``isTLS`` to Python-level handlers.  Check the
+authentication method instead: ``x509`` authentication is only possible
+over TLS, and ``op.account()`` starts with ``x509/`` only for it.
 
 .. code-block:: python
 
    @pv.put
    def handle(pv, op):
-       acct = op.account()
-       if not acct or '/' not in acct:
-           op.done(error='TLS client certificate required')
-           return
-       method, user = acct.split('/', 1)
-       if method != 'x509':
+       if not op.account().startswith('x509/'):
            op.done(error='TLS client certificate required')
            return
        pv.post(op.value())
@@ -696,15 +732,16 @@ possible over TLS, so it serves as a reliable proxy:
 
 **Java (Phoebus core-pva)**
 
-``hasWriteAccess`` receives the ``ClientAuthentication`` which includes the
-auth type.  ``x509`` implies TLS; ``anonymous`` and ``ca`` may be either:
+``hasWriteAccess`` receives the ``ClientAuthentication``, which includes the
+authentication type.  ``x509`` implies TLS; ``anonymous`` and ``ca`` may be
+either:
 
 .. code-block:: java
 
    server.configureAuthorization(new ServerAuthorization() {
        @Override
        public boolean hasWriteAccess(String pv_name, ClientAuthentication auth) {
-           // Only allow writes from mTLS-authenticated clients
+           // Allow writes only from clients that presented a certificate
            return auth.getType() == PVAAuth.x509;
        }
    });
@@ -715,10 +752,22 @@ Runtime reconfiguration (C++)
 ------------------------------
 
 To reload the TLS configuration (for example after a new keychain file has
-been installed), call ``reconfigure()``.  This drops all current connections
-and re-establishes them using the updated configuration.
+been installed), call ``reconfigure()``.
+
+* On a server, ``reconfigure()`` stops the server, drops all connections,
+  rebuilds it with the given configuration, and restarts it if it was
+  running.
+* On a client, it reloads TLS only, and only when the given configuration
+  names a keychain. If the new certificate is usable, the client drops its
+  connections and reconnects with it.
+
+In an IOC, the ``pvxreconfigure`` shell command reconfigures the IOC's
+server from the current ``EPICS_PVA*`` environment variables.
 
 .. code-block:: c++
+
+   #include <pvxs/client.h>
+   #include <pvxs/server.h>
 
    // Server
    auto serv = pvxs::server::Server::fromEnv().start();
@@ -736,10 +785,16 @@ and re-establishes them using the updated configuration.
 Access rights change notifications (Java client)
 -------------------------------------------------
 
-The PVAccess protocol defines a ``CMD_ACL_CHANGE`` message that a server
-sends to connected clients when a channel's write-access rights change.
-GUI clients such as Phoebus / CS-Studio use this to update their
-read-only indicator without needing to attempt a PUT first.
+The PVAccess protocol defines a ``CMD_ACL_CHANGE`` message that tells a
+client whether it may write a channel. The Phoebus Java server sends it
+when a channel is created, when ``ServerPV.setWritable()`` changes the
+PV's write support, and when a status update arrives for the client's
+certificate. Phoebus uses it to show its read-only indicator without first
+attempting a PUT.
+
+pvxs servers, which include IOCs and P4P servers, never send
+``CMD_ACL_CHANGE``. Against them the listener is never called and
+``isWritable()`` stays ``true``; a refused write fails when you attempt it.
 
 The Phoebus ``core-pva`` Java client receives these notifications via a
 ``ClientAccessRightsListener`` registered at channel creation:
@@ -747,6 +802,7 @@ The Phoebus ``core-pva`` Java client receives these notifications via a
 .. code-block:: java
 
    import org.epics.pva.client.*;
+   import java.util.concurrent.TimeUnit;
 
    try (PVAClient client = new PVAClient()) {
        PVAChannel ch = client.getChannel(
@@ -763,21 +819,23 @@ The Phoebus ``core-pva`` Java client receives these notifications via a
 IOC applications (C++ only)
 ----------------------------
 
-An IOC uses the same SPVA runtime configuration as a standalone server,
-but the process is linked with ``pvxsIoc`` and loads ``pvxsIoc.dbd``.
+An IOC uses the same Secure PVAccess runtime configuration as a standalone
+server, but the process is linked with ``pvxsIoc`` and loads ``pvxsIoc.dbd``.
 IOC processes are C++ only; P4P and Phoebus do not implement the EPICS
 IOC shell or record layer.
 
 Building an IOC
 ~~~~~~~~~~~~~~~
 
-Add ``pvxsIoc`` and ``pvxs`` to your IOC Makefile and load ``pvxsIoc.dbd``
-in the application DBD:
+Add ``pvxsIoc`` and ``pvxs`` to your IOC Makefile, add ``pvxsIoc.dbd`` to
+the IOC's database definition file, and install that file with
+``DBD +=``:
 
 .. code-block:: make
 
    # iocApp/src/Makefile
    PROD_IOC += myioc
+   DBD += myioc.dbd
    myioc_SRCS += myioc_registerRecordDeviceDriver.cpp
    myioc_SRCS_DEFAULT += myiocMain.cpp
 
@@ -787,29 +845,29 @@ in the application DBD:
    myioc_LIBS += pvxsIoc pvxs
    myioc_LIBS += $(EPICS_BASE_IOC_LIBS)
 
-In ``configure/RELEASE.local``:
+In ``configure/RELEASE.local``, with ``EPICS_BASE`` last:
 
 .. code-block:: make
 
-   EPICS_BASE = /path/to/epics-base
    PVXS       = /path/to/pvxs
+   EPICS_BASE = /path/to/epics-base
 
-The minimal IOC main:
+The minimal IOC main runs the startup script and then an interactive IOC
+shell:
 
 .. code-block:: c++
 
    // iocApp/src/myiocMain.cpp
-   #include <iocsh.h>
    #include <epicsExit.h>
-
-   extern "C" int myioc_registerRecordDeviceDriver(struct dbBase *);
+   #include <epicsThread.h>
+   #include <iocsh.h>
 
    int main(int argc, char *argv[]) {
        if (argc >= 2) {
            iocsh(argv[1]);
-       } else {
-           iocshBody("", "");
+           epicsThreadSleep(.2);
        }
+       iocsh(NULL);
        epicsExit(0);
        return 0;
    }
@@ -817,28 +875,29 @@ The minimal IOC main:
 Startup script
 ~~~~~~~~~~~~~~
 
+pvxsIoc creates its server from the environment when
+``myioc_registerRecordDeviceDriver`` runs, so set the ``EPICS_PVA*``
+variables before that line:
+
 .. code-block:: shell
 
-   ## iocBoot/iocmyioc/st.cmd
    #!../../bin/linux-x86_64/myioc
+   ## iocBoot/iocmyioc/st.cmd
 
    < envPaths
+
+   epicsEnvSet("EPICS_PVAS_TLS_KEYCHAIN", "/ioc/private/server.p12")
+   epicsEnvSet("EPICS_PVAS_TLS_OPTIONS",  "client_cert=require")
+   epicsEnvSet("EPICS_PVA_ADDR_LIST",     "pvacms-host")
+   epicsEnvSet("EPICS_PVA_AUTO_ADDR_LIST","NO")
+
    cd "${TOP}"
    dbLoadDatabase "dbd/myioc.dbd"
    myioc_registerRecordDeviceDriver pdbbase
 
    dbLoadRecords "db/myrecs.db", "P=MYIOC:"
 
-   epicsEnvSet("EPICS_PVAS_TLS_KEYCHAIN", "/ioc/private/server.p12")
-   epicsEnvSet("EPICS_PVAS_TLS_OPTIONS",  "client_cert=require on_expiration=standby")
-   epicsEnvSet("EPICS_PVA_ADDR_LIST",     "pvacms-host")
-   epicsEnvSet("EPICS_PVA_AUTO_ADDR_LIST","NO")
-
    iocInit
-
-Use ``on_expiration=standby`` when the IOC must stop serving if its
-certificate cannot be refreshed.  Use ``fallback-to-tcp`` only during a
-planned compatibility period.
 
 ----
 
@@ -846,9 +905,11 @@ RPC and management PVs
 ----------------------
 
 pvxs servers can expose management actions as RPC process variables using
-``SharedPV::onRPC()``.  PVACMS uses this same pattern for certificate
-creation, approval, revocation, health, and metrics.  Application services
-that need management endpoints should follow this model:
+``SharedPV::onRPC()``.  PVACMS serves certificate creation
+(``CERT:CREATE``) and certificate listing (``CERT:LIST``) as RPC PVs;
+approval, denial, and revocation are PUTs to a certificate's status PV.
+Application services that need management endpoints should follow this
+model:
 
 * publish normal data through ``SharedPV`` or a custom ``Source``;
 * publish administrative actions as RPC process variables;
@@ -857,6 +918,8 @@ that need management endpoints should follow this model:
 
 .. code-block:: c++
 
+   #include <string>
+   #include <pvxs/nt.h>
    #include <pvxs/server.h>
    #include <pvxs/sharedpv.h>
 
@@ -883,13 +946,14 @@ that need management endpoints should follow this model:
 
 ----
 
-Server applications — full lifecycle
--------------------------------------
+Server applications: full lifecycle
+-----------------------------------
 
 **C++**
 
 .. code-block:: c++
 
+   #include <iostream>
    #include <pvxs/nt.h>
    #include <pvxs/server.h>
    #include <pvxs/sharedpv.h>
@@ -917,11 +981,13 @@ Server applications — full lifecycle
        return 0;
    }
 
-For secure operation, set the server keychain:
+For secure operation, the server uses
+``${XDG_CONFIG_HOME}/pva/1.5/server.p12`` if that file exists. To use
+another keychain, set ``EPICS_PVAS_TLS_KEYCHAIN``:
 
 .. code-block:: shell
 
-   export EPICS_PVAS_TLS_KEYCHAIN=$HOME/.config/pva/1.5/server.p12
+   export EPICS_PVAS_TLS_KEYCHAIN=/path/to/server.p12
    export EPICS_PVAS_TLS_OPTIONS="client_cert=require"
 
 **Python (P4P)**
