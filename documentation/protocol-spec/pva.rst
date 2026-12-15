@@ -20,6 +20,6 @@ The PVAccess (PVA) protocol is the EPICS 7 successor to Channel Access
 
 .. seealso::
 
-   - :doc:`/protocol-spec/spva` — Secure PVAccess, the TLS 1.3 / X.509 security
+   - :doc:`/protocol-spec/spva`: Secure PVAccess, the TLS 1.3 / X.509 security
      profile layered on top of PVA (specified in this manual).
-   - :doc:`/shared/spvaglossary` — definitions of SPVA terms used across this manual.
+   - :doc:`/shared/spvaglossary`: definitions of SPVA terms used across this manual.
