@@ -1397,7 +1397,7 @@ With ``--setup-cms``, ``pvxperf`` provisions its own PVACMS and keychains:
 ``pvxperf`` runs ``pvacms`` and ``authnstd`` from ``PATH``.
 
 With ``--external-cms``, ``pvxperf`` uses a PVACMS that is already running. It
-searches ``127.0.0.1``, and ``EPICS_PVA_NAME_SERVERS`` if set, and skips
+looks for it with the client settings from the environment, and skips
 ``SPVA_CERTMON`` if a GET of ``CERT:ROOT`` fails within 10 seconds. The
 in-process ``SPVA_CERTMON`` server and client reach that PVACMS only through
 ``EPICS_PVA_NAME_SERVERS``, so set it to the PVACMS address, as in
