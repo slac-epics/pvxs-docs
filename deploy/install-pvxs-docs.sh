@@ -11,7 +11,7 @@ STATE_DIR=${PVXS_DOCS_STATE_DIR:-$HOME/.local/state/pvxs-docs-install}    # this
 
 mkdir -p "$STATE_DIR"
 exec 9> "$STATE_DIR/lock"
-flock -n 9 || exit 0                    # the previous run is still going
+flock -n -E 75 9 || { [ $? -eq 75 ] && exit 0; exit 1; }    # 75: the previous run is still going
 
 work=$(mktemp -d "$STATE_DIR/run.XXXXXX")
 trap 'rm -rf "$work"' EXIT
