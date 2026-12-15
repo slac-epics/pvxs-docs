@@ -612,7 +612,7 @@ path when any of these conditions holds:
    certificates, and ``EPICS_PVACMS_REQUIRE_APPROVAL`` sets all three.
    An IOC certificate skips approval when any of the three is false.
 3. The CCR's authenticator is ``std`` and the most recent certificate
-   with the same subject was approved (see :ref:`authnstd_prior_approval`).
+   with the same subject was approved (see :ref:`prior-approval inheritance <authnstd_prior_approval>`).
 
 In each case, the cert-status the client first observes is whichever
 time-based status the cryptographic clock dictates at issuance:

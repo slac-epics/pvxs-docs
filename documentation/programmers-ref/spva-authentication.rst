@@ -210,7 +210,7 @@ TYPE ``0`` - Basic Credentials
 - No verification performed
 - Certificates start in ``PENDING_APPROVAL`` and need an administrator's approval, unless
   PVACMS does not require approval for their usage (see :ref:`pvacms_configuration`) or they
-  inherit an earlier approval (see :ref:`authnstd_prior_approval`)
+  inherit an earlier approval (see :ref:`prior-approval inheritance <authnstd_prior_approval>`)
 
 .. _pvacms_type_1_auth_methods:
 
