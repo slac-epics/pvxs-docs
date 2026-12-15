@@ -545,7 +545,8 @@ effect on connections.
 
 **Configuration extension.** PVACMS writes it when the creation request
 carries a non-empty ``config_uri_base``, which the pvxs-cms authenticators
-send when they run as a daemon (``-D`` or ``--daemon``). The authenticator
+send with ``--add-config-uri`` or when they run as a daemon (``-D`` or
+``--daemon``). The authenticator
 daemon serves the named PV over plain TCP. Endpoints do not read this
 extension when they connect.
 
@@ -1049,7 +1050,7 @@ PVACMS then changes the status as follows:
        ``PENDING_RENEWAL``
      - ``EXPIRED``
      - ``notAfter`` passes.
-   * - ``VALID``, ``PENDING``, or ``PENDING_APPROVAL``
+   * - ``VALID``, ``PENDING``, ``PENDING_APPROVAL``, or ``PENDING_RENEWAL``
      - ``REVOKED``
      - An administrator, or the holder, revokes it (Section 10.3).
 
@@ -1314,8 +1315,9 @@ On success, PVACMS replies with:
   administrator, who compares it with the identifier that PVACMS shows
   before approving.
 
-If the subject's existing certificate is due for renewal, PVACMS renews it
-instead of issuing a new one: the certificate keeps its serial number, its
+If the request uses the key of the subject's existing certificate, and that
+certificate is due for renewal or ``PENDING_RENEWAL`` with a renew-by time
+before its ``notAfter``, PVACMS renews it instead of issuing a new one: the certificate keeps its serial number, its
 status returns to ``VALID``, and it gets a new renew-by time. The reply
 then names that certificate, and ``cert`` is empty.
 
@@ -1417,8 +1419,8 @@ An administrator changes a certificate's status with a put of the field
 - ``APPROVED`` approves a ``PENDING_APPROVAL`` certificate.
 - ``DENIED`` denies a ``PENDING_APPROVAL`` certificate; its status becomes
   ``REVOKED``.
-- ``REVOKED`` revokes a certificate that is ``VALID``, ``PENDING``, or
-  ``PENDING_APPROVAL``.
+- ``REVOKED`` revokes a certificate that is ``VALID``, ``PENDING``,
+  ``PENDING_APPROVAL``, or ``PENDING_RENEWAL``.
 
 PVACMS ignores the case of the value, refuses any other value, and refuses
 a change that the current status does not allow (Section 8.2).

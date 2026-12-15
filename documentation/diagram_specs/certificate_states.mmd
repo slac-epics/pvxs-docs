@@ -37,6 +37,7 @@ stateDiagram-v2
 
     VALID --> PENDING_RENEWAL: renew_by reached without renewal
     VALID --> REVOKED: Revoked
+    PENDING_RENEWAL --> REVOKED: Revoked
     VALID --> EXPIRED: notAfter reached
 
     PENDING_RENEWAL --> VALID: Renewed (same serial)

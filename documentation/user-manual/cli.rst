@@ -294,7 +294,7 @@ codes:
                                               APPROVE pending certificate approval request (ADMIN ONLY)
    pvxcert [options] (-D | --deny) <cert_id>  DENY pending certificate approval request (ADMIN ONLY)
    pvxcert [options] (-R | --revoke) <cert_id>
-                                              REVOKE certificate (ADMIN ONLY)
+                                              REVOKE certificate (ADMIN, or the certificate's own holder)
    pvxcert [options] (-l | --list)     List certificates
    pvxcert [options] --review-pending    Review certificates awaiting a decision
    pvxcert [options] --review-issued     Review issued certificates for revocation
@@ -322,7 +322,7 @@ codes:
                                               with --review-issued
    (--yes)                                    Answer the final confirmation.  With --all this approves
                                               or revokes without checking any request identifier
-   (-d | --debug)                             Debug mode: Shorthand for $PVXS_LOG="pvxs.*=DEBUG"
+   (-d | --debug)                             Debug mode: Shorthand for $PVXS_LOG="pvxs.*=DEBUG,cms.*=DEBUG"
    (-v | --verbose)                           Verbose mode
 
 Certificate ID format
@@ -368,8 +368,8 @@ Options
      - Deny a certificate in ``PENDING_APPROVAL``. It becomes ``REVOKED``.
        Administrators only.
    * - ``-R``, ``--revoke`` ``<cert_id>``
-     - Revoke a certificate in ``PENDING_APPROVAL``, ``PENDING`` or
-       ``VALID``. An administrator may revoke any certificate but their own;
+     - Revoke a certificate in ``PENDING_APPROVAL``, ``PENDING``, ``VALID``
+       or ``PENDING_RENEWAL``. An administrator may revoke any certificate but their own;
        anyone else may revoke a certificate whose common name matches the one
        they authenticated with.
    * - ``-l``, ``--list``
@@ -417,8 +417,7 @@ Options
    * - ``-w``, ``--timeout`` ``<seconds>``
      - Operation timeout in seconds (default: 5)
    * - ``-d``, ``--debug``
-     - Log the ``pvxs.*`` categories at debug level. Has no effect with
-       ``--list`` or the review modes.
+     - Log the ``pvxs.*`` and ``cms.*`` categories at debug level.
    * - ``-v``, ``--verbose``
      - Print the effective client configuration, or with ``--list`` the PV it
        calls
@@ -661,10 +660,10 @@ Nothing is written until a single confirmation at the end, which defaults to no.
 the status of every decided certificate is read again, and any that has changed since the
 listing is dropped and reported rather than written over.
 
-``--review-issued`` lists certificates the certificate manager does not accept a revocation for
-with the reason, and never asks about them: those with a status other than ``PENDING_APPROVAL``,
-``PENDING`` or ``VALID``. An administrator's own certificate is offered like any other, and the
-certificate manager's refusal is reported against it.
+``--review-issued`` asks only about certificates in ``PENDING_APPROVAL``, ``PENDING`` or
+``VALID``. It lists any other with the reason, and never asks about it. An administrator's own
+certificate is offered like any other, and the certificate manager's refusal is reported against
+it.
 
 .. code-block:: shell
 
@@ -779,7 +778,8 @@ these options:
        is revoked or expired. Exits ``15`` if the certificate has no renewal
        date before it expires.
    * - ``--add-config-uri``
-     - Accepted; has no effect.
+     - Add the configuration URI extension to the certificate, as ``-D`` does,
+       without staying running.
    * - ``-v``, ``--verbose``
      - Print the effective configuration and log progress.
    * - ``-d``, ``--debug``
@@ -1107,9 +1107,10 @@ instead of ``BenchmarkSource``. ``SPVA`` and ``SPVA_CERTMON`` use
 ``softIocPVA`` child and ``PVXPERF:CA:BENCH``, unless
 ``--pvxs-external-ioc softIocPVX`` gives it ``softIocPVX`` too. Each IOC
 serves a waveform record of doubles as long as the largest value in
-``--sizes``. The ``softIocPVX`` child reads its TLS keychain from the
-environment it inherits, such as ``EPICS_PVAS_TLS_KEYCHAIN``, not from
-``--keychain``.
+``--sizes``. ``pvxperf`` gives the ``softIocPVX`` child the keychain of the
+``SPVA`` modes, from ``--keychain`` or ``--setup-cms``, in
+``EPICS_PVAS_TLS_KEYCHAIN``; without either, the child uses the keychain in
+the environment it inherits.
 
 ``BenchmarkSource`` is a
 :doc:`pvxs::server::Source </maintainer-docs/api-reference-pvxs-server-source>`
@@ -1251,9 +1252,10 @@ A data point is one mode, array size and parallelism. For each data point,
 After the last data point, ``pvxperf`` prints a summary table to standard
 error.
 
-Only ``CA`` asks for ``array_size`` elements. ``EPICS_PVA`` and the pvxs modes
-with ``--pvxs-server external`` receive the whole waveform, and the in-process
-pvxs modes receive an empty ``value``, whatever the ``array_size``.
+Every mode receives ``array_size`` elements. Before each ``array_size``,
+``pvxperf`` resizes the IOC waveform to it, and the in-process servers send an
+array of that size. A mode whose IOC waveform cannot be resized skips that
+``array_size`` with a warning.
 
 Output files
 ^^^^^^^^^^^^
@@ -1386,9 +1388,10 @@ With ``--setup-cms``, ``pvxperf`` provisions its own PVACMS and keychains:
         -a <dir>/admin.p12
 
 3. Waits up to 30 seconds for a GET of ``CERT:ROOT`` to succeed.
-4. Runs ``authnstd -n pvxperf-server -u server`` and
-   ``authnstd -n pvxperf-client -u client``, which write ``<dir>/server.p12``
-   and ``<dir>/client.p12``.
+4. Copies the trust anchor file that PVACMS wrote, ``<dir>/trust_anchor.p12``,
+   to ``<dir>/server.p12`` and ``<dir>/client.p12``, then runs
+   ``authnstd -n pvxperf-server -u server`` and
+   ``authnstd -n pvxperf-client -u client``, which add the certificates to them.
 5. Uses those keychains for the ``SPVA`` modes, unless ``--keychain`` names
    one.
 6. At the end of the run, stops PVACMS with ``SIGTERM`` and removes the
@@ -1415,6 +1418,7 @@ A pvxs server or client with TLS configured starts an inner client, with TLS
 off, to read certificate status. A server's inner client searches the server's
 beacon destinations, so for ``SPVA_CERTMON`` with ``--setup-cms``, ``pvxperf``
 adds ``127.0.0.1:15076`` to them, and the inner client finds the PVACMS child.
+The ``softIocPVX`` child gets the same beacon destination.
 With ``--external-cms``, the phase timing server for ``SPVA_CERTMON`` takes its
 settings from the environment instead.
 
