@@ -5,7 +5,7 @@
 
 .. _glossary_spva:
 
-- SPVA — Secure PVAccess.
+- SPVA: Secure PVAccess.
 
   The set of extensions to the PVAccess protocol that add TLS 1.3 transport
   encryption, mutual X.509 certificate authentication, certificate lifecycle
@@ -27,40 +27,17 @@
 
 - Certificate’s Subject.
 
-  This is a way of referring to all the fields in the X.509 certificate that identify the entity.  These are:-
+  The fields of an X.509 certificate that identify the entity:
 
-  - ``CN``: common name e.g. ``slac.stanford.edu``;
-  - ``O``: organization e.g. ``Stanford National Laboratory``;
-  - ``OU``: organizational unit e.g. ``SLAC Certificate Authority``;
-  - ``C``: country e.g. ``US``.
-
-  In Secure PVAccess:
-
-  - the ``CN`` common name stores
-
-    - the device name e.g. ``KLYS:LI16:21``,
-    - or username e.g. ``greg``,
-    - or process name  e.g. ``archiver``.
-
-    For Certificate Authorities the ``CN`` field will be
-
-    - the name of the Certificate Authority, e.g. ``SLAC Certificate Authority`` or ``ORNL Certificate Authority``.
-      This field value is used in an ``ASG`` ``AUTHORITY`` rule to identify the certificate issuer.
-
-  - the ``O`` organization field stores
-
-    - the hostname e.g. ``centos01``,
-    - the IP Address e.g. ``192.168.3.2``,
-    - the realm e.g. ``SLAC.STANFORD.EDU``,
-    - or another domain identifier.
-
-  - the ``OU`` organizational unit field stores
-
-    - is optional but can be used to store the organizational unit e.g. ``PEP II``, or ``LCLS``.
-
-  - the ``C`` country field stores
-
-    - the country e.g. ``US``
+  - ``CN``, common name: a user name such as ``greg``, a device name such as
+    ``KLYS:LI16:21``, or a process name such as ``archiver``. For a certificate
+    authority, its name, such as ``SLAC Certificate Authority``, which an
+    ``AUTHORITY`` entry in an access security file names to identify the issuer.
+  - ``O``, organization: a host name such as ``centos01``, a Kerberos realm such
+    as ``SLAC.STANFORD.EDU``, or another domain name.
+  - ``OU``, organizational unit: optional, such as ``LCLS``. A certificate can
+    hold several, innermost first.
+  - ``C``, country: a two-letter code such as ``US``.
 
 .. _glossary_client_certificate:
 
@@ -106,13 +83,13 @@
 
 .. _glossary_ccr:
 
-- CCR — Certificate Creation Request.
+- CCR: Certificate Creation Request.
 
   The PVAccess RPC message sent by an authenticator tool (``authnstd``,
   ``authnkrb``, ``authnldap``) to PVACMS to request a signed X.509 certificate.
   The CCR carries the public key, requested subject fields (CN/O/OU/C), desired
   validity period, a ``no_status`` flag asking for no status monitoring, and
-  authenticator-specific verifier data (e.g. a Kerberos GSSAPI token). PVACMS
+  authenticator-specific verifier data, such as a Kerberos GSSAPI token. PVACMS
   verifies the CCR, decides whether the certificate carries the status
   extension, signs the certificate, and returns it to the requester.
 
@@ -122,8 +99,8 @@
 
   A PVAccess channel published by PVACMS for each managed certificate, named
   ``CERT:STATUS:<issuer_id>:<serial>``. Clients and servers subscribe to this
-  PV to receive live certificate status updates (``VALID``, ``REVOKED``,
-  ``EXPIRED``, etc.).
+  PV to receive live certificate status updates, such as ``VALID``,
+  ``REVOKED`` or ``EXPIRED``.
   The SPVA status monitoring extension embedded in the X.509 certificate provides
   the PV name so that peers can subscribe automatically on first connection.
 
@@ -135,19 +112,20 @@
   in its chain has been revoked or has expired. They are distinct from
   ``REVOKED`` and ``EXPIRED`` so the holder knows the fault lies above it and
   that a replacement from the same authority cannot be issued. PVACMS denies
-  the certificate's use for both. pvxs denies it for ``AUTHORITY_REVOKED``;
-  it does not yet recognise ``AUTHORITY_EXPIRED`` and treats it as
-  ``UNKNOWN``.
+  the certificate's use for both. pvxs denies it for ``AUTHORITY_REVOKED``
+  and treats ``AUTHORITY_EXPIRED`` as ``UNKNOWN``.
 
 .. _glossary_degraded_mode:
 
 - DegradedMode.
 
-  A TLS context state in which TLS is not offered or accepted because the entity's
-  own certificate is permanently invalid (``REVOKED`` or ``EXPIRED``), or its
-  status extension cannot be read. The entity uses plain TCP. This is a
-  terminal state for a given certificate; recovery requires a new certificate
-  and ``reconfigure()``.
+  A TLS context state in which TLS is not offered or accepted, and the entity
+  uses plain TCP only. A context is in this state when TLS is disabled or no
+  keychain is configured, when its own certificate's status extension cannot be
+  read, and when its own certificate's status is ``REVOKED``, ``EXPIRED`` or
+  ``AUTHORITY_REVOKED``. ``reconfigure()`` with a usable keychain leaves it, and
+  a client also reloads its keychain two seconds after its own certificate
+  expires.
 
 .. _glossary_tcpready:
 
@@ -221,7 +199,7 @@
 
   - A protocol for authenticating service requests between trusted hosts across an untrusted network, such as the internet.
   - Kerberos support is built into all major computer operating systems, including Microsoft Windows, Apple macOS, FreeBSD and Linux.
-  - A Kerberos ticket is a certificate issued by an authentication server (Key Distribution Center - ``KDC``) and encrypted using that server’s key.
+  - A Kerberos ticket is a credential issued by an authentication server, the Key Distribution Center (``KDC``), and encrypted with that server's key.
   - Two ticket types:
 
     - A Ticket Granting Ticket (``TGT``) allows clients to subsequently request Service Tickets
@@ -233,7 +211,7 @@
 
 .. _glossary_mtls:
 
-- mTLS — Mutual TLS.
+- mTLS: Mutual TLS.
 
   A TLS connection mode in which both the client and the server present X.509
   certificates and authenticate each other during the TLS 1.3 handshake. In SPVA
@@ -243,7 +221,7 @@
 
 .. _glossary_ocsp:
 
-- OCSP — Online Certificate Status Protocol.
+- OCSP: Online Certificate Status Protocol.
 
   A modern alternative to the Certificate Revocation List (CRL) for checking
   whether a digital certificate is valid or has been revoked. While standard
@@ -263,7 +241,7 @@
 
 .. _glossary_pvacms:
 
-- PVACMS — PVAccess Certificate Management System.
+- PVACMS: PVAccess Certificate Management Service.
 
   The certificate authority server provided by the ``pvxs-cms`` module. PVACMS
   issues, stores, and revokes X.509 certificates for EPICS agents. It
@@ -300,12 +278,12 @@
 
 .. _glossary_skid:
 
-- SKID — Subject Key Identifier.
+- SKID: Subject Key Identifier.
 
   - Uniquely identifies a key pair by hashing the public key, linking the
     certificate to the underlying key pair.
   - In SPVA, the SKID is the persistent identity for an entity across certificate
     renewals: because the same private key is reused, the SKID remains constant.
-  - For display, only the first 8 hex characters are shown — the ``issuer_id``
-    prefix in ``<issuer_id>:<serial>`` certificate IDs.
+  - Its first 8 hexadecimal digits are the ``issuer_id`` in
+    ``<issuer_id>:<serial>`` certificate IDs.
 

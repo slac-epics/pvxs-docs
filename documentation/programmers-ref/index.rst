@@ -11,8 +11,8 @@ performance hooks SPVA adds around the protocol.
 Protocol implementations
 ------------------------
 
-The :doc:`/protocol-spec/index` defines SPVA normatively: the wire format,
-TLS 1.3 transport, certificate lifecycle, cert-status protocol, and
+The :doc:`/protocol-spec/index` defines Secure PVAccess normatively: the wire format,
+TLS 1.3 transport, certificate lifecycle, certificate status protocol, and
 authentication/authorization semantics. What follows in this manual are
 implementations of that protocol in three languages, each with a different
 degree of coverage of the full specification.
@@ -28,33 +28,36 @@ degree of coverage of the full specification.
    * - **C++**
      - pvxs + pvxs-cms
      - Built from source (see :doc:`building`)
-     - Full implementation. All SPVA features: mutual TLS, cert-status
-       monitoring, CCR submission, renewal, authenticator plugins, IOC
-       support, EXPERT API, OCSP stapling.
+     - Full implementation. All Secure PVAccess features: mutual TLS,
+       certificate status monitoring, certificate requests, renewal,
+       authenticator plugins, IOC support, EXPERT API, OCSP stapling.
    * - **Python**
      - P4P (Cython/C++ wrapper over pvxs)
-     - ``pip install p4p`` (PyPI)
+     - Built from source from ``slac-epics/p4p-tls`` (see :doc:`building`)
      - Inherits all pvxs capabilities through the C++ binding. TLS and
-       cert-status work transparently. CCR/renewal must be driven by
-       the ``authnxxx`` tools; no Python-level CCR API is exposed.
-       No EXPERT API surface.
+       certificate status work transparently. Certificate requests and
+       renewal must be driven by the ``authnxxx`` tools; P4P has no API for
+       them. No EXPERT API surface.
 
        **ACF grammar note:** P4P has its own ACF parser (``p4p.asLib``,
-       written in Python) used by the ``pvagw`` gateway. Support for the
-       new SPVA predicates ``METHOD``, ``AUTHORITY``, and ``PROTOCOL``
-       depends on which p4p branch is built. See
-       :ref:`acf_implementation_coverage` and :doc:`building`.
+       written in Python) used by the ``pvagw`` gateway. It evaluates the
+       ``METHOD``, ``AUTHORITY``, and ``PROTOCOL`` predicates, and matches
+       no UAG subject entry. See :ref:`acf_implementation_coverage`.
    * - **Java**
      - Phoebus ``core-pva``
      - ``org.phoebus:core-pva`` (Maven Central)
-     - Independent re-implementation of PVAccess and SPVA. Supports
-       mutual TLS, cert-status monitoring, and server-side identity
-       inspection. Does not implement CCR submission or renewal — use
-       the ``authnxxx`` tools to obtain certificates.
+     - Independent re-implementation of PVAccess and Secure PVAccess.
+       Supports mutual TLS, certificate status monitoring, and server-side
+       identity inspection. It has no API for certificate requests or
+       renewal: use the ``authnxxx`` tools to obtain certificates.
 
-All three implementations share the same wire protocol, the same PKCS#12
-keychain file format, and the same environment variables for TLS
-configuration. A certificate issued by PVACMS and installed by
+All three implementations share the same wire protocol and the same PKCS#12
+keychain file format. Of the TLS environment variables, Phoebus reads only
+``EPICS_PVA_TLS_KEYCHAIN``, ``EPICS_PVAS_TLS_KEYCHAIN``,
+``EPICS_PVAS_TLS_PORT``, and the ``client_cert=require`` token of
+``EPICS_PVAS_TLS_OPTIONS``. Its keychain defaults are described in
+:ref:`Configuring TLS across implementations <spva_tls_across_implementations>`.
+A certificate issued by PVACMS and installed by
 ``authnstd`` or ``authnkrb`` works unchanged with C++, Python, and Java
 clients talking to each other or to a C++ IOC.
 
@@ -80,4 +83,4 @@ environment before writing any application code.
 
 .. seealso::
 
-   :doc:`/shared/spvaglossary` — definitions of SPVA terms used across this manual.
+   :doc:`/shared/spvaglossary`: definitions of Secure PVAccess terms used across this manual.

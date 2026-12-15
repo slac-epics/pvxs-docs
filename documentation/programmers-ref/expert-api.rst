@@ -5,22 +5,32 @@ Appendix
 
 .. _expert_api:
 
-EXPERT API Additions for Secure PVAccess
------------------------------------------
+API additions for Secure PVAccess
+---------------------------------
 
-Runtime Reconfiguration
+Runtime reconfiguration
 ^^^^^^^^^^^^^^^^^^^^^^^
 
-Allows runtime reconfiguration of a TLS connection.  It does this by dropping all TLS connections and
-then re-initialising them using the given configuration.  This means checking if the certificates
-and keys exist, loading and verifying them, checking for status and status of peers, etc.
+``reconfigure()`` applies a new configuration to a running client or server.
+It is part of the public API and needs no ``PVXS_ENABLE_EXPERT_API``.
 
-- :doc:`pvxs::client::Context </maintainer-docs/api-reference-pvxs-client-context>`
-  (``reconfigure()``)
 - :doc:`pvxs::server::Server </maintainer-docs/api-reference-pvxs-server-server>`
-  (``reconfigure()``)
+  (``reconfigure()``) stops the server, rebuilds it from the new
+  configuration with the same sources, and restarts it if it was running.
+  Every client connection, plain TCP and TLS, closes. It throws
+  ``std::invalid_argument`` if the new configuration disables both the
+  plaintext TCP listener and TLS. If building the new server fails, the server
+  stays stopped and ``reconfigure()`` throws.
+- :doc:`pvxs::client::Context </maintainer-docs/api-reference-pvxs-client-context>`
+  (``reconfigure()``) applies only the TLS configuration, and only when the new
+  configuration names a keychain. When the keychain's certificate loads and has
+  not expired, the client closes its connections to servers and uses the new
+  certificate, and its channels reconnect. Otherwise the client makes no
+  further TLS connections. A client also calls ``reconfigure()`` with its own
+  configuration two seconds after its certificate expires.
 
-Example of TLS configuration reconfiguration:
+The following example switches a client to another keychain, where ``serv`` is
+a running ``pvxs::server::Server``:
 
 .. code-block:: c++
 
@@ -32,10 +42,9 @@ Example of TLS configuration reconfiguration:
     // Later reconfiguration with new certificate
     cli_conf = cli.config();
     cli_conf.tls_keychain_file = "client2.p12";
-    cli_conf.tls_keychain_pwd = "pwd";
     cli.reconfigure(cli_conf);
 
-ConfigCommon Expert Methods
+ConfigCommon expert methods
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The following methods on
@@ -45,7 +54,7 @@ They provide programmatic access to private configuration fields that
 control certificate status checking, stapling, request timeouts, PV
 prefixes, and keychain passwords.
 
-Certificate Status Checking
+Certificate status checking
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: c++
@@ -53,16 +62,17 @@ Certificate Status Checking
     void disableStatusCheck(const bool disable = true);
     bool isStatusCheckDisabled() const;
 
-Disable or query certificate revocation status monitoring from PVACMS.
-When disabled, certificates will not be checked against the PVACMS for revocation status,
-meaning that revoked certificates will still be accepted.
+Disable or query certificate status checking. When disabled, the process does
+not check its own certificate or its peers' certificates with PVACMS, so it
+accepts a revoked certificate. The ``no_revocation_check`` token in
+``EPICS_PVA_TLS_OPTIONS`` has the same effect.
 
 .. code-block:: c++
 
     auto conf = pvxs::server::Config::fromEnv();
     conf.disableStatusCheck();  // disable status checking
 
-Certificate Stapling
+Certificate stapling
 ~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: c++
@@ -70,8 +80,8 @@ Certificate Stapling
     void disableStapling(const bool disable = true);
     bool isStaplingDisabled() const;
 
-Disable or query certificate status stapling. When disabled, servers will not staple
-certificate status responses to TLS handshakes, and clients will not request stapled
+Disable or query certificate status stapling. When disabled, servers do not staple
+certificate status responses to TLS handshakes, and clients do not request stapled
 status from servers.
 
 .. code-block:: c++
@@ -79,7 +89,36 @@ status from servers.
     auto conf = pvxs::server::Config::fromEnv();
     conf.disableStapling();  // disable stapling
 
-Keychain Password
+Own certificate status check
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: c++
+
+    void disableOwnCertStatusCheck(const bool disable = true);
+    bool isOwnCertStatusCheckEnabled() const;
+
+Let a client use its certificate on TLS connections without first confirming
+the certificate's status with PVACMS, in a context that has a ``pvas://`` name
+server. The ``no_own_cert_status_check`` token in ``EPICS_PVA_TLS_OPTIONS`` has
+the same effect; see :ref:`environment_variables`.
+
+Request timeout and certificate PV prefix
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: c++
+
+    void setRequestTimeout(const double timeout);
+    double getRequestTimeout() const;
+    void setCertPvPrefix(const std::string &prefix);
+    std::string getCertPvPrefix() const;
+
+The request timeout, in seconds, defaults to ``5.0``; no environment variable
+sets it. The certificate PV prefix defaults to ``CERT``, and
+``EPICS_PVA_CERT_PV_PREFIX`` (``EPICS_PVAS_CERT_PV_PREFIX`` for a server) sets
+it. pvxs itself uses neither. The pvxs-cms tools use both for their requests to
+PVACMS, and PVACMS publishes its PVs under the prefix.
+
+Keychain password
 ~~~~~~~~~~~~~~~~~
 
 .. code-block:: c++
@@ -95,38 +134,40 @@ a programmatic alternative to the ``;password`` postfix on ``EPICS_PVA_TLS_KEYCH
     auto conf = pvxs::client::Config::fromEnv();
     conf.setKeychainPassword("my_password");
 
-Wildcard PV Support
-^^^^^^^^^^^^^^^^^^^
+Wildcard PVs in PVACMS
+^^^^^^^^^^^^^^^^^^^^^^
 
-This addition is based on the Wildcard PV support included in epics-base since version 3.  It
-extends this support to pvxs allowing PVs to be specified as wildcard patterns.  We use this
-to provide individualised PVs for each certificate's status management.
+PVACMS serves one status PV for each certificate with
+``pvxs::server::WildcardPV`` and ``pvxs::server::WildcardSource``, which match PV
+names against patterns. These classes belong to pvxs-cms, not to the pvxs
+library: ``pvxs-cms/src/pvacms/wildcardpv.h`` and ``wildcardpv.cpp`` define
+them, and pvxs-cms builds them into ``pvacms`` and its tests without
+installing them.
 
-- ``pvxs::server::WildcardPV``
+In a pattern, ``?`` matches one character and ``*`` matches any string. Each
+run of ``?`` and each ``*`` becomes one parameter passed to the callbacks.
+``WildcardSource::authorize()`` decides, for each client, whether a channel may
+be created; ``onFirstConnect`` runs only for the first client of a name and
+receives no credentials.
 
-.. note::
-
-   ``pvxs::server::WildcardPV`` is described here, but it does not yet
-   have a generated API-reference page because it is not currently
-   emitted in the Doxygen XML set consumed by this manual.
-
-Example of support for pattern-matched PV names:
+The following example serves ``WILDCARD:PV:<four characters>:<any string>``,
+where ``serv`` is a ``pvxs::server::Server``:
 
 .. code-block:: c++
 
-    // Define a server that responds to any SEARCH request with WILDCARD:PV:<4-characters>:<any-string>
-    // It will extract the 4-character part of the PV name as the `id` and
-    // the last string as the `name`
+    using namespace pvxs;
+    using namespace pvxs::server;
 
-    WildcardPV wildcard_pv(WildcardPV::buildMailbox());
+    WildcardPV wildcard_pv(WildcardPV::buildReadonly());
     wildcard_pv.onFirstConnect([](WildcardPV &pv, const std::string &pv_name,
-                                const std::list<std::string> &parameters) {
-        // Extract id and name from parameters
+                                  const std::list<std::string> &parameters) {
+        // The four characters, then the rest of the name
         auto it = parameters.begin();
-        const std::string &id = *it;
-        const std::string &name = *++it;
+        const std::string &id = *it++;
+        const std::string &name = *it;
 
-        // Process and post value
+        auto value(nt::NTScalar{TypeCode::String}.create());
+        value["value"] = id + "/" + name;
         if (pv.isOpen(pv_name)) {
             pv.post(pv_name, value);
         } else {
@@ -134,11 +175,10 @@ Example of support for pattern-matched PV names:
         }
     });
     wildcard_pv.onLastDisconnect([](WildcardPV &pv, const std::string &pv_name,
-                                const std::list<std::string> &parameters) {
+                                    const std::list<std::string> &) {
         pv.close(pv_name);
     });
 
-    // Add wildcard PV to server
     auto wildcard_source = WildcardSource::build();
     wildcard_source->add("WILDCARD:PV:????:*", wildcard_pv);
-    serv.addSource("__wildcard", wildcard_source);
+    serv.addSource("wildcard", wildcard_source);

@@ -31,10 +31,10 @@ exception: a client reads it first and falls back to the ``PVAS`` form.
        without presenting one. A keychain with no trust anchor is refused.
    * - ``EPICS_PVA_TLS_OPTIONS``, ``EPICS_PVAS_TLS_OPTIONS``
      - Space-separated tokens, listed below.
-     - TLS behaviour. The server reads ``EPICS_PVAS_TLS_OPTIONS`` whole, so it
+     - TLS behavior. The server reads ``EPICS_PVAS_TLS_OPTIONS`` whole, so it
        replaces the client variable rather than adding to it.
    * - ``EPICS_PVA_CERT_PV_PREFIX``, ``EPICS_PVAS_CERT_PV_PREFIX``
-     - Prefix, e.g. ``ORNL_CERTS``. Default ``CERT``.
+     - Prefix, such as ``ORNL_CERTS``. Default ``CERT``.
      - Read by PVACMS and the authenticators only: the prefix PVACMS publishes
        under. Clients and servers read the status PV name from the
        certificate, not from this variable.
@@ -50,6 +50,12 @@ exception: a client reads it first and falls back to the ``PVAS`` form.
      - The plaintext PVAccess port. On a server a disable token stops the
        plaintext TCP listener. A client ignores a disable token and keeps the
        default port.
+   * - ``EPICS_PVA_NAME_SERVERS``
+     - Space-separated ``host[:port]`` entries. Prefix an entry with ``pvas://``
+       for TLS; ``pva://`` or no prefix means plain TCP.
+     - Client only: servers the client sends its searches to over TCP, as
+       well as searching by UDP. A ``pvas://`` entry defaults to the TLS port,
+       any other entry to the plaintext port.
    * - ``EPICS_PVA_BROADCAST_PORT``, ``EPICS_PVAS_BROADCAST_PORT``
      - Port number, default ``5076``; or a disable token.
      - UDP port for search requests and beacons. On a server a disable token
