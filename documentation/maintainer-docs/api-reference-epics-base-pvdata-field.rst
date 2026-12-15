@@ -3,8 +3,11 @@
 epics::pvData::Field
 ====================
 
-``epics::pvData::Field`` is the base schema abstraction for typed field
-descriptions used by PVStructure definitions.
+``epics::pvData::Field`` is the base class of the introspection (type)
+classes, such as ``Scalar``, ``ScalarArray``, ``Structure``, ``StructureArray``,
+``Union`` and ``UnionArray``. ``getType()`` tells you which one a field is,
+``getID()`` returns its type identifier, and ``build()`` creates a data field of
+that type.
 
 .. doxygenclass:: epics::pvData::Field
    :project: EPICS_BASE

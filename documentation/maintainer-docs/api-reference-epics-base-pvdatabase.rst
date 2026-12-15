@@ -3,7 +3,9 @@
 epics-base: epics::pvDatabase
 =============================
 
-This namespace contains EPICS pvDatabase IOC-facing APIs.
+This namespace contains the EPICS pvDatabase API: memory-resident records,
+each holding a top-level ``PVStructure`` under a record name that is also its
+channel name, served to pvAccess by the ``local`` channel provider.
 
 Use the pages below for canonical, linkable class documentation rendered
 from epics-base Doxygen comments.
@@ -27,7 +29,7 @@ Expert API
 
 .. warning::
 
-   Expert API is for expert use only. It can change at any time and is
-   not supported for production use.
+   Expert API is a pvxs term for definitions that are not intended for
+   general use and can change incompatibly in a minor release.
 
-No epics::pvDatabase Expert API symbols are currently included in this reference.
+epics-base has no Expert API.

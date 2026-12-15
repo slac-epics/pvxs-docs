@@ -3,8 +3,11 @@
 epics::nt::NTNDArray
 ====================
 
-``epics::nt::NTNDArray`` defines the normative structure helper for
-N-dimensional array payloads and metadata.
+``epics::nt::NTNDArray`` wraps a ``PVStructure`` of type
+``epics:nt/NTNDArray:1.0``: an N-dimensional array as a union ``value`` of
+scalar arrays, with ``codec``, ``compressedSize``, ``uncompressedSize``,
+``dimension``, ``uniqueId``, ``dataTimeStamp`` and ``attribute`` fields, and
+optional ``descriptor``, ``alarm``, ``timeStamp`` and ``display`` fields.
 
 .. doxygenclass:: epics::nt::NTNDArray
    :project: EPICS_BASE

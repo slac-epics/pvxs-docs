@@ -3,8 +3,10 @@
 pvxs::client::RequestBuilder
 ============================
 
-``pvxs::client::RequestBuilder`` is the base request-construction utility
-used by specialized client operation builders.
+``pvxs::client::RequestBuilder``, returned by the static
+``Context::request()``, composes a pvRequest without a network operation. Use
+the ``field()``, ``record()`` and ``pvRequest()`` methods it shares with the
+operation builders, then call ``build()`` to get the pvRequest ``Value``.
 
 .. doxygenclass:: pvxs::client::RequestBuilder
    :members:

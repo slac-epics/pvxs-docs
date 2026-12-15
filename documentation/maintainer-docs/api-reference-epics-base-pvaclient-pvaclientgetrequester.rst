@@ -3,8 +3,10 @@
 epics::pvaClient::PvaClientGetRequester
 =======================================
 
-``epics::pvaClient::PvaClientGetRequester`` defines completion callbacks
-for high-level pvaClient get operations.
+``epics::pvaClient::PvaClientGetRequester`` is the optional callback interface
+of a ``PvaClientGet``, set with ``PvaClientGet::setRequester()``. You must
+implement ``getDone()``; ``channelGetConnect()`` does nothing unless you
+override it.
 
 .. doxygenclass:: epics::pvaClient::PvaClientGetRequester
    :project: EPICS_BASE

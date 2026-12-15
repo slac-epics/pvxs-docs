@@ -3,8 +3,9 @@
 pvxs::server::ExecOp
 ====================
 
-``pvxs::server::ExecOp`` represents executable server operation context
-for processing get/put/RPC-style flows.
+``pvxs::server::ExecOp`` is the handle for one execution of a GET, PUT or RPC.
+Complete it with ``reply()``, ``reply(value)`` or ``error()``; ``onCancel()``
+runs if the client cancels first.
 
 .. doxygenstruct:: pvxs::server::ExecOp
    :members:

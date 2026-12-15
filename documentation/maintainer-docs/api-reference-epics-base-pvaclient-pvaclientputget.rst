@@ -3,8 +3,10 @@
 epics::pvaClient::PvaClientPutGet
 =================================
 
-``epics::pvaClient::PvaClientPutGet`` provides high-level combined
-put/get operations in the pvaClient convenience layer.
+``epics::pvaClient::PvaClientPutGet`` is a synchronous alternative to
+``ChannelPutGet``. ``putGet()``, ``getPut()`` and ``getGet()`` issue the
+request and wait for it; ``getPutData()`` and ``getGetData()`` return the put
+and get data.
 
 .. doxygenclass:: epics::pvaClient::PvaClientPutGet
    :project: EPICS_BASE

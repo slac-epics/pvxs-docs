@@ -3,8 +3,10 @@
 epics::pvDatabase::ChannelProviderLocal
 =======================================
 
-``epics::pvDatabase::ChannelProviderLocal`` exposes a local channel
-provider implementation backed by pvDatabase records.
+``epics::pvDatabase::ChannelProviderLocal`` is the ``local`` channel provider,
+which gives pvAccess access to the records of the master ``PVDatabase``; a
+record name is a channel name. ``getChannelProviderLocal()`` returns it,
+registering it with the server provider registry on first use.
 
 .. doxygenclass:: epics::pvDatabase::ChannelProviderLocal
    :project: EPICS_BASE

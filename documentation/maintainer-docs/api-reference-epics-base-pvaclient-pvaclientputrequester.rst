@@ -3,8 +3,10 @@
 epics::pvaClient::PvaClientPutRequester
 =======================================
 
-``epics::pvaClient::PvaClientPutRequester`` defines completion callbacks
-for high-level pvaClient put operations.
+``epics::pvaClient::PvaClientPutRequester`` is the optional callback interface
+of a ``PvaClientPut``, set with ``PvaClientPut::setRequester()``. You must
+implement ``putDone()``; ``channelPutConnect()`` and ``getDone()`` do nothing
+unless you override them.
 
 .. doxygenclass:: epics::pvaClient::PvaClientPutRequester
    :project: EPICS_BASE

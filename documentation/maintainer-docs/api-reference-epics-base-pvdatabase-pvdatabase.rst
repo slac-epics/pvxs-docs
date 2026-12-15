@@ -3,8 +3,10 @@
 epics::pvDatabase::PVDatabase
 =============================
 
-``epics::pvDatabase::PVDatabase`` manages the in-memory registry of
-records and provides lookup/lifecycle support for IOC-facing services.
+``epics::pvDatabase::PVDatabase`` is a database of ``PVRecord`` instances.
+``getMaster()`` returns the master database; ``addRecord()``,
+``removeRecord()``, ``findRecord()`` and ``getRecordNames()`` manage and look
+up its records.
 
 .. doxygenclass:: epics::pvDatabase::PVDatabase
    :project: EPICS_BASE

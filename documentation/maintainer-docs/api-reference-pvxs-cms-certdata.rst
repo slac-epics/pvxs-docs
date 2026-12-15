@@ -3,9 +3,10 @@
 cms::cert::CertData
 ===================
 
-``cms::cert::CertData`` groups a certificate, private key, certificate
-chain, and source file metadata returned by PVACMS certificate file
-factories and authenticator credential flows.
+``cms::cert::CertData`` holds the contents of a keychain: the certificate
+(``cert``), the certificate authority chain (``cert_auth_chain``) and the key
+pair (``key_pair``). ``IdFileFactory::getCertDataFromFile()`` returns one read
+from a keychain file.
 
 .. doxygenstruct:: cms::cert::CertData
    :project: PVXS_CMS
