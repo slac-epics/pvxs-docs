@@ -4,22 +4,18 @@
 ========================
 
 
-    Secure PVAccess is a version of the PVAccess protocol secured with TLS. It delivers robust
-    protection for EPICS network agents through zero‑trust, mutually authenticated connections
-    and end‑to‑end encryption. This upgrade reinforces EPICS’s authorization system by ensuring
-    authenticated endpoints and establishing trusted authorities. Additionally, it
-    incorporates a comprehensive certificate management service, *PVACMS*, that issues, and provides
-    status of, X.509 certificates.
+    Secure PVAccess is the PVAccess protocol secured with TLS. It encrypts connections, and it
+    identifies servers, and clients that have certificates, with X.509 certificates. EPICS access
+    control can then decide on identities that a certificate authority vouches for. PVACMS, the
+    certificate management service, issues the certificates and publishes their status.
 
 
-This section contains a Quick Start |guide| for Secure PVAccess.  It shows how to configure and
-build *epics-base* and then *pvxs* with the Secure PVAccess
-protocol enabled.  We provide containerised build instructions
-that allow you to familiarize yourself with the protocol and tools before
-deploying into your network.
-See :ref:`secure_pvaccess` for general documentation.
+This quick start |guide| builds *epics-base*, *pvxs*, and *pvxs-cms* with Secure PVAccess, runs
+PVACMS, and manages its certificates. The examples run in containers, so that you can try the
+protocol and the tools before you deploy them on your network.
+See :ref:`secure_pvaccess` for the general documentation.
 
-Other Quick Start Guides:
+Other quick start guides:
 
 - :ref:`quick_start_std`
 - :ref:`quick_start_krb`
@@ -28,195 +24,128 @@ Other Quick Start Guides:
 |learn| You will learn
 ****************************
 
-- :ref:`Building and Deploying epics-base and the PVXS libraries and executables <spva_qs_build_and_deploy>`,
-- :ref:`Running PVACMS to manage certificates <spva_qs_pvacms>`,
-- :ref:`Hands on experience with Certificate Management<spva_qs_admin>`
+- :ref:`Building epics-base, PVXS, and PVACMS <spva_qs_build_and_deploy>`
+- :ref:`Running PVACMS to manage certificates <spva_qs_pvacms>`
+- :ref:`Managing certificates as an administrator <spva_qs_admin>`
 
 |pre-packaged|\Prepackaged
 ****************************
 
-If you want a prepackaged environment, try the following.  You will need two terminal sessions.
+To try PVACMS without building it, use the prepackaged image. Open two terminals.
 
 |1| Run PVACMS
 -----------------------
 
 - |terminal|\¹
-- start a vm in a container named *ubuntu_pvxs* from a Prepackaged Secure PVAccess image
+- Start a container named ``pvxs_cms`` from the image that holds epics-base, PVXS, and PVACMS:
 
 .. code-block:: shell
 
-    docker run -it --name ubuntu_pvxs ghcr.io/slac-epics/pvxs:latest
+    docker run -it --name pvxs_cms ghcr.io/slac-epics/pvxs-cms:latest
 
-- within the container, start *pvacms*
+- In the container, add the PVXS and PVACMS programs to your ``PATH``, and start PVACMS. The image
+  sets ``PROJECT_HOME`` to ``/opt/epics``:
 
 .. code-block:: shell
 
-    export XDG_DATA_HOME=${XDG_DATA_HOME-~/.local/share}
-    export XDG_CONFIG_HOME=${XDG_CONFIG_HOME-~/.config}
-    export PVXS_HOST_ARCH=$(${PROJECT_HOME}/epics-base/startup/EpicsHostArch)
-    export PATH="${PROJECT_HOME}/pvxs/bin/${PVXS_HOST_ARCH}:$PATH"
-    pvacms -v
+    export EPICS_HOST_ARCH=$(${PROJECT_HOME}/epics-base/startup/EpicsHostArch)
+    export PATH="${PROJECT_HOME}/pvxs-cms/bin/${EPICS_HOST_ARCH}:${PROJECT_HOME}/pvxs/bin/${EPICS_HOST_ARCH}:$PATH"
+    pvacms
 
 .. code-block:: console
 
     Certificate DB created  : /root/.local/share/pva/1.5/certs.db
-    2025-03-08T09:45:46.357411047 INFO pvxs.certs.cms 06e4748c:1314642908097862106 *=> VALID
     Keychain file created   : /root/.config/pva/1.5/cert_auth.p12
     Created Default ACF file: /root/.config/pva/1.5/pvacms.acf
-    2025-03-08T09:45:46.416659464 INFO pvxs.certs.cms 06e4748c:9522902379233552024 *=> VALID
+    Trust anchor file       : /root/.config/pva/1.5/trust_anchor.p12
     Keychain file created   : /root/.config/pva/1.5/admin.p12
-    2025-03-08T09:45:46.483891839 INFO pvxs.certs.cms 06e4748c:12098279511235536670 *=> VALID
     Keychain file created   : /root/.config/pva/1.5/pvacms.p12
-    Effective config
-    EPICS_CERT_AUTH_COUNTRY=US
-    EPICS_CERT_AUTH_NAME=EPICS Root Certificate Authority
-    EPICS_CERT_AUTH_ORGANIZATION=certs.epics.org
-    EPICS_CERT_AUTH_ORGANIZATIONAL_UNIT=EPICS Certificate Authority
-    EPICS_CERT_AUTH_TLS_KEYCHAIN=/home/pvacms/.config/pva/1.5/cert_auth.p12
-    EPICS_PVACMS_ACF=/home/pvacms/.config/pva/1.5/pvacms.acf
-    EPICS_PVACMS_CERTS_REQUIRE_SUBSCRIPTION=YES
-    EPICS_PVACMS_CERT_STATUS_VALIDITY_MINS=30m
-    EPICS_PVACMS_CERT_VALIDITY=6M
-    EPICS_PVACMS_DB=/home/pvacms/.local/share/pva/1.5/certs.db
-    EPICS_PVACMS_DISALLOW_CUSTOM_DURATION=NO
-    EPICS_PVACMS_REQUIRE_APPROVAL=YES
-    EPICS_PVAS_AUTH_COUNTRY=US
-    EPICS_PVAS_AUTH_ORGANIZATION=certs.epics.org
-    EPICS_PVAS_AUTH_ORGANIZATIONAL_UNIT=EPICS Certificate Authority
-    EPICS_PVAS_AUTO_BEACON_ADDR_LIST=YES
-    EPICS_PVAS_BROADCAST_PORT=5076
-    EPICS_PVAS_CERT_PV_PREFIX=CERT
-    EPICS_PVAS_SERVER_PORT=5075
-    EPICS_PVAS_TLS_KEYCHAIN=/home/pvacms/.config/pva/1.5/pvacms.p12
-    EPICS_PVAS_TLS_OPTIONS=client_cert=optional on_expiration=fallback-to-tcp no_revocation_check
-    EPICS_PVAS_TLS_PORT=5076
-
     +=======================================+=======================================
-    | EPICS Secure PVAccess Certificate Management Service
+    | EPICS Secure PVAccess Certificate Management Service v1.1.0
     +---------------------------------------+---------------------------------------
-    | Certificate Database                  : /home/pvacms/.local/share/pva/1.5/certs.db
-    | Certificate Authority                 : CN = EPICS Root Certificate Authority, C = US, O = certs.epics.org, OU = EPICS Certificate Authority
-    | Certificate Authority Keychain File   : /home/pvacms/.config/pva/1.5/cert_auth.p12
-    | PVACMS Keychain File                  : /home/pvacms/.config/pva/1.5/pvacms.p12
-    | PVACMS Access Control File            : /home/pvacms/.config/pva/1.5/pvacms.acf
+    | Certificate Database                  : /root/.local/share/pva/1.5/certs.db
+    | Certificate Authority                 : CN = EPICS Root Certificate Authority, OU = EPICS Certificate Authority, O = certs.epics.org, C = US
+    | Issuer ID                             : 8945e7ae
+    | Issuer SKID                           : 8945e7ae24df14b1000cd633d3e93c1f9dcda44b
+    | Certificate Authority Keychain File   : /root/.config/pva/1.5/cert_auth.p12
+    | PVACMS Keychain File                  : /root/.config/pva/1.5/pvacms.p12
+    | PVACMS Access Control File            : /root/.config/pva/1.5/pvacms.acf
     +---------------------------------------+---------------------------------------
-    | PVACMS [2535f0b8] Service Running     |
+    | PVACMS Service Running                |
     +=======================================+=======================================
 
-The ``30m`` and ``6M`` values in the effective configuration use the
-shared :ref:`duration_strings` syntax.
+On its first start, PVACMS creates its certificate database, a certificate authority, an access
+control file, a trust anchor file, an administrator's keychain, and its own keychain. Your PVACMS
+has its own certificate authority, so its identifiers differ from the ones on this page. Leave it
+running.
 
-|2| Run Tools
+|2| Run tools
 ----------------------
 
 - |terminal|\²
-- in a new terminal open a new shell to the same container
+- Open a second shell in the same container:
 
 .. code-block:: shell
 
-    docker exec -it ubuntu_pvxs /bin/bash
+    docker exec -it pvxs_cms /bin/bash
 
-- set up the environment
-
-.. code-block:: shell
-
-    export XDG_DATA_HOME=${XDG_DATA_HOME-~/.local/share}
-    export XDG_CONFIG_HOME=${XDG_CONFIG_HOME-~/.config}
-    export PVXS_HOST_ARCH=$(${PROJECT_HOME}/epics-base/startup/EpicsHostArch)
-    export PATH="${PROJECT_HOME}/pvxs/bin/${PVXS_HOST_ARCH}:$PATH"
-    export EPICS_PVA_TLS_KEYCHAIN=${XDG_CONFIG_HOME}/pva/1.5/admin.p12
-
-- run some *pvxcert* commands
+- Set up the environment, and use the administrator's keychain:
 
 .. code-block:: shell
 
-    pvxcert 06e4748c:1314642908097862106
+    export EPICS_HOST_ARCH=$(${PROJECT_HOME}/epics-base/startup/EpicsHostArch)
+    export PATH="${PROJECT_HOME}/pvxs-cms/bin/${EPICS_HOST_ARCH}:${PROJECT_HOME}/pvxs/bin/${EPICS_HOST_ARCH}:$PATH"
+    export EPICS_PVA_TLS_KEYCHAIN=~/.config/pva/1.5/admin.p12
+
+- List the certificates that PVACMS has issued:
+
+.. code-block:: shell
+
+    pvxcert --list
 
 .. code-block:: console
 
-    Certificate Status:
-    ============================================
-    Certificate ID: 06e4748c:1314642908097862106
-    Status        : VALID
-    Status Issued : 2025-03-08 09:47:40 UTC
-    Status Expires: 2025-03-08 10:17:40 UTC
-    --------------------------------------------
+    Certificate                    Type       Subject                                                                                    Status  Expires                  Issued                   Status changed           Renew by                 Request
+    8945e7ae:14146527089551903681  CLIENT     CN=admin,C=US                                                                              VALID   2027-06-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2027-06-14 16:59:42 UTC
+    8945e7ae:17838649339356181037  IOC        CN=PVACMS Service,OU=EPICS PVA Certificate Management Service,O=certs.epics.org,C=US       VALID   2030-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2030-12-14 16:59:42 UTC
+    8945e7ae:05552388057410477412  CERT_AUTH  CN=EPICS Root Certificate Authority,OU=EPICS Certificate Authority,O=certs.epics.org,C=US  VALID   2030-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2030-12-14 16:59:42 UTC
+    8945e7ae:05552388057410477412  ROOT_AUTH  CN=EPICS Root Certificate Authority,OU=EPICS Certificate Authority,O=certs.epics.org,C=US  VALID   2030-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2030-12-14 16:59:42 UTC  SELF
+
+- Show the administrator's keychain and the status of its certificate:
 
 .. code-block:: shell
 
-    pvxcert -f /root/.config/pva/1.5/admin.p12
+    pvxcert -f ~/.config/pva/1.5/admin.p12
 
 .. code-block:: console
 
     Certificate Details:
     ============================================
-    Certificate ID : 06e4748c:9522902379233552024
+
+    Certificate ID : 8945e7ae:14146527089551903681
     Entity Subject : CN=admin, C=US
-    Issuer Subject : CN=EPICS Root, C=US, O=certs.epics.org, OU=EPICS Certificate Authority
-    Valid From     : 2025-03-08 09:45:46 UTC
-    Expires On     : 2026-03-09 09:45:46 UTC
+    Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+    Valid From     : 2026-12-14 16:59:42 UTC
+    Expires On     : 2027-06-14 16:59:42 UTC
     --------------------------------------------
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
     Certificate Status:
     ============================================
-    Certificate ID: 06e4748c:9522902379233552024
+    Certificate ID: 8945e7ae:14146527089551903681
     Status        : VALID
-    Status Issued : 2025-03-08 09:47:56 UTC
-    Status Expires: 2025-03-08 10:17:56 UTC
+    Status Issued : 2026-12-14 17:00:38 UTC
+    Status Expires: 2026-12-14 17:30:38 UTC
     --------------------------------------------
 
-.. code-block:: shell
-
-    pvxcert --revoke 06e4748c:9522902379233552024
-
-.. code-block:: console
-
-    Revoke ==> CERT:STATUS:06e4748c:9522902379233552024 ==> Completed Successfully
-
-.. code-block:: shell
-
-    pvxcert --revoke 06e4748c:1314642908097862106
-
-.. code-block:: console
-
-    Revoke ==> CERT:STATUS:06e4748c:1314642908097862106
-    2025-03-08T09:49:08.021246627 ERR pvxs.certs.tool REVOKED operation not authorized on 06e4748c:1314642908097862106
-
-|step-by-step| Step-by-Step
+|step-by-step| Step-by-step
 ****************************
 
-|step| Docker Image
+|step| Docker image
 --------------------------------------------
 
-|1| Image
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- Locate the image you want to use from the list below
-
-+--------------+----------------+--------------------------------------------+
-| Distribution | container name | image                                      |
-+==============+================+============================================+
-| Ubuntu       | ubuntu_pvxs    | ubuntu_latest                              |
-+--------------+----------------+--------------------------------------------+
-| RHEL         | rhel_pvxs      | registry.access.redhat.com/ubi8/ubi:latest |
-+--------------+----------------+--------------------------------------------+
-| CentOS       | centos_pvxs    | centos_latest                              |
-+--------------+----------------+--------------------------------------------+
-| Rocky        | rocky_pvxs     | rocky_latest                               |
-+--------------+----------------+--------------------------------------------+
-| Alma         | alma_pvxs      | alma_latest                                |
-+--------------+----------------+--------------------------------------------+
-| Fedora       | fedora_pvxs    | fedora_latest                              |
-+--------------+----------------+--------------------------------------------+
-| Alpine       | alpine_pvxs    | alpine_latest                              |
-+--------------+----------------+--------------------------------------------+
-
-
-|2| Create
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
 - |terminal|\¹
-- start a vm in a container named *ubuntu_pvxs* from a ubuntu image
+- Start a container named ``ubuntu_pvxs`` from the Ubuntu image:
 
 .. code-block:: shell
 
@@ -224,48 +153,48 @@ shared :ref:`duration_strings` syntax.
 
 where:
 
-- ``--name ubuntu_pvxs`` : sets the name of the container
-- ``ubuntu:latest`` : the image we're using for the remainder of the examples
-- ``/bin/bash`` : the command to run when entering the VM
+- ``--name ubuntu_pvxs``: names the container
+- ``ubuntu:latest``: the image that the rest of this guide uses
+- ``/bin/bash``: the command that the container runs
 
 .. _spva_qs_build_and_deploy:
 
-|step| Build PVXS
+|step| Build PVXS and PVACMS
 -------------------------------------------------
 
 |1| Environment
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- make working directory for building project files
+- Make a working directory for the source and build trees:
 
 .. code-block:: shell
 
     export PROJECT_HOME=/opt/epics
     mkdir -p ${PROJECT_HOME}
 
+On macOS, choose a directory that you can write to, for example ``export PROJECT_HOME=~/epics``.
 
 |2| Requirements
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
-Select from the following installation instructions based on the image you selected:
+The build needs a C++11 compiler, GNU make, Perl, and git, and the development files for OpenSSL
+3.0 or later, libevent 2 built with OpenSSL support, and SQLite 3.
 
-For Debian/Ubuntu
-~~~~~~~~~~~~~~~~~~~~
+In the Ubuntu container
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: shell
 
     apt-get update
     apt-get install -y \
            build-essential \
+           ca-certificates \
            git \
-           openssl \
            libssl-dev \
            libevent-dev \
-           libsqlite3-dev \
-           libcurl4-openssl-dev \
-           pkg-config
+           libsqlite3-dev
 
-For RHEL/CentOS/Rocky/Alma Linux/Fedora
+On Fedora
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: shell
@@ -274,138 +203,45 @@ For RHEL/CentOS/Rocky/Alma Linux/Fedora
            gcc-c++ \
            git \
            make \
+           perl \
            openssl-devel \
            libevent-devel \
-           sqlite-devel \
-           libcurl-devel \
-           pkg-config
+           sqlite-devel
 
-For Alpine Linux
+On macOS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. code-block:: shell
+macOS provides Perl and SQLite.
 
-    apk add --no-cache \
-           build-base \
-           git \
-           openssl-dev \
-           libevent-dev \
-           sqlite-dev \
-           curl-dev \
-           pkgconfig
-
-For RTEMS
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-- install RTEMS toolchain from https://docs.rtems.org/branches/master/user/start/
-
-- ensure the following are built into your BSP:
-    - openssl
-    - libevent
-    - sqlite
-    - libcurl
-
-.. note::
-
-  RTEMS support requires additional configuration. See RTEMS-specific documentation.
-
-
-For MacOS
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-- install Homebrew if not already installed
+- Install the Xcode command line tools, which provide the compiler, make, and git:
 
 .. code-block:: shell
-
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-- update Homebrew and install dependencies
-
-.. code-block:: shell
-
-    brew update
-    brew install \
-           openssl@3 \
-           libevent \
-           sqlite3 \
-           curl \
-           pkg-config
-
-.. note::
-
-  If you don't have homebrew and don't want to install it, here's how you would install the prerequisites.
-
-  - ensure *Xcode* Command Line Tools are installed
-
-  .. code-block:: shell
 
     xcode-select --install
 
-  - install *OpenSSL*
+- Install libevent with `Homebrew <https://brew.sh>`_, and list the OpenSSL that it depends on:
 
-  .. code-block:: shell
+.. code-block:: shell
 
-    curl -O https://www.openssl.org/source/openssl-3.1.2.tar.gz
-    tar -xzf openssl-3.1.2.tar.gz
-    cd openssl-3.1.2
-    ./Configure darwin64-x86_64-cc
-    make
-    sudo make install
+    brew install libevent
+    brew deps libevent
 
-  - install *libevent*
+.. code-block:: console
 
-  .. code-block:: shell
+    ca-certificates
+    openssl@4
 
-    curl -O https://github.com/libevent/libevent/releases/download/release-2.1.12-stable/libevent-2.1.12-stable.tar.gz
-    tar -xzf libevent-2.1.12-stable.tar.gz
-    cd libevent-2.1.12-stable
-    ./configure
-    make
-    sudo make install
+- Tell the build where both are. Name the OpenSSL that ``brew deps libevent`` lists, because TLS
+  clients built against a second OpenSSL never connect:
 
-  - install *SQLite*
+.. code-block:: shell
 
-  .. code-block:: shell
+    cat >> ${PROJECT_HOME}/CONFIG_SITE.local <<EOF
+    LIBEVENT = $(brew --prefix libevent)
+    OPENSSL = $(brew --prefix openssl@4)
+    EOF
 
-    curl -O https://sqlite.org/2023/sqlite-autoconf-3430200.tar.gz
-    tar -xzf sqlite-autoconf-3430200.tar.gz
-    cd sqlite-autoconf-3430200
-    ./configure
-    make
-    sudo make install
-
-  - install *Curl*
-
-  - check if its already there
-
-    .. code-block:: shell
-
-        curl --version
-
-  - if not then install it
-
-    .. code-block:: shell
-
-        curl -O https://curl.se/download/curl-8.1.2.tar.gz
-        tar -xzf curl-8.1.2.tar.gz
-        cd curl-8.1.2
-        ./configure
-        make
-        sudo make install
-
-  - install *pkg-config*
-
-  .. code-block:: shell
-
-    curl -O https://pkgconfig.freedesktop.org/releases/pkg-config-0.29.2.tar.gz
-    tar -xzf pkg-config-0.29.2.tar.gz
-    cd pkg-config-0.29.2
-    ./configure --with-internal-glib
-    make
-        sudo make install
-
-
-|3| epics-base
+|3| Build epics-base
 ^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: shell
@@ -420,29 +256,47 @@ For MacOS
 |4| Configure
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Tell the PVXS and PVACMS builds where to find PVXS and epics-base:
+
 .. code-block:: shell
 
     cd ${PROJECT_HOME}
     cat >> RELEASE.local <<EOF
+    PVXS = \$(TOP)/../pvxs
     EPICS_BASE = \$(TOP)/../epics-base
     EOF
 
-|5| Build
+|5| Build PVXS
 ^^^^^^^^^^^^^^
 
 .. code-block:: shell
 
     cd ${PROJECT_HOME}
-    cat >> CONFIG_SITE.local <<EOF
-    PVXS_ENABLE_PVACMS = YES
-    EOF
-
     git clone --recursive --branch main https://github.com/slac-epics/pvxs-tls.git pvxs
     cd pvxs
 
     make -j10 all
     cd ${PROJECT_HOME}
 
+|6| Build PVACMS
+^^^^^^^^^^^^^^^^
+
+PVACMS, ``pvxcert``, and the authenticators are in pvxs-cms. Clone it with ``--recursive``, because
+the build uses its CLI11 submodule.
+
+.. code-block:: shell
+
+    cd ${PROJECT_HOME}
+    git clone --recursive --branch main https://github.com/slac-epics/pvxs-cms.git pvxs-cms
+    cd pvxs-cms
+
+    make -j10 all
+    cd ${PROJECT_HOME}
+
+The PVXS programs, such as ``pvxget`` and ``softIocPVX``, are in ``${PROJECT_HOME}/pvxs/bin/<arch>``,
+and ``pvacms``, ``pvxcert``, and ``authnstd`` are in ``${PROJECT_HOME}/pvxs-cms/bin/<arch>``, where
+``<arch>`` is the EPICS host architecture that ``${PROJECT_HOME}/epics-base/startup/EpicsHostArch``
+prints.
 
 .. _spva_qs_pvacms:
 
@@ -453,83 +307,65 @@ For MacOS
 |1| Configure
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- Environment
+- Add the PVXS and PVACMS programs to your ``PATH``:
 
-  - set up XDG environment if not already set
+.. code-block:: shell
+
+    export EPICS_HOST_ARCH=$(${PROJECT_HOME}/epics-base/startup/EpicsHostArch)
+    export PATH="${PROJECT_HOME}/pvxs-cms/bin/${EPICS_HOST_ARCH}:${PROJECT_HOME}/pvxs/bin/${EPICS_HOST_ARCH}:$PATH"
+
+PVACMS needs no other settings. The following settings are optional, and each example sets the
+default value.
+
+- Set ``XDG_DATA_HOME`` and ``XDG_CONFIG_HOME`` if they aren't set, so that the following examples
+  expand to the defaults:
 
 .. code-block:: shell
 
     export XDG_DATA_HOME=${XDG_DATA_HOME-~/.local/share}
     export XDG_CONFIG_HOME=${XDG_CONFIG_HOME-~/.config}
 
-- PATH
-
-  - set PATH to include Secure PVAccess executables
-
-.. code-block:: shell
-
-    export PVXS_HOST_ARCH=$(${PROJECT_HOME}/epics-base/startup/EpicsHostArch)
-    export PATH="${PROJECT_HOME}/pvxs/bin/${PVXS_HOST_ARCH}:$PATH"
-
-
-- *optionally*
-
-  - Configure Certificate database file location*
+- The certificate database. PVACMS creates it if it doesn't exist:
 
 .. code-block:: shell
 
     export EPICS_PVACMS_DB=${XDG_DATA_HOME}/pva/1.5/certs.db
 
-
-- *optionally*
-
-  - Configure root certificate authority keychain file location
-  - Place your certificate authority's certificate and key in this file if you have one,
-    otherwise the certificate authority certificate will be created here
+- The certificate authority's keychain. If the file holds your certificate authority's certificate
+  and key, PVACMS uses them. Otherwise PVACMS creates a certificate authority and writes it here:
 
 .. code-block:: shell
 
     export EPICS_CERT_AUTH_TLS_KEYCHAIN=${XDG_CONFIG_HOME}/pva/1.5/cert_auth.p12
 
-
-- *optionally*
-
-  - Specify the subject name of your Root Certificate Authority in case you don't provide a Root Certificate Authority certificate and it needs to be created
+- The subject of the certificate authority's certificate. PVACMS uses these values only when it
+  creates the certificate authority:
 
 .. code-block:: shell
 
     export EPICS_CERT_AUTH_NAME="EPICS Root Certificate Authority"           # CN
-    export EPICS_CERT_AUTH_ORGANIZATION="certs.epics.org"                    # O
-    export EPICS_CERT_AUTH_ORGANIZATIONAL_UNIT="EPICS Certificate Authority" # OU
-    export EPICS_CERT_AUTH_COUNTRY="US"                                     # C
+    export EPICS_CERT_AUTH_ORGANIZATION="certs.epics.org"                    # organization
+    export EPICS_CERT_AUTH_ORGANIZATIONAL_UNIT="EPICS Certificate Authority" # organizational unit
+    export EPICS_CERT_AUTH_COUNTRY="US"                                      # country
 
-
-- *optionally*
-
-  - Configure PVACMS Keychain file location
-  - The PVACMS keychain file will be created at this location if it does not exist
+- The keychain that PVACMS uses for itself. PVACMS creates it if it doesn't exist:
 
 .. code-block:: shell
 
     export EPICS_PVACMS_TLS_KEYCHAIN=${XDG_CONFIG_HOME}/pva/1.5/pvacms.p12
 
-
-- *optionally*
-
-  - Configure Admin User Keychain file location
-  - An Admin User keychain file will be created at this location if it does not exist
+- The administrator's keychain. If the file doesn't exist, PVACMS writes it when it creates a new
+  certificate authority, and when you run ``pvacms --admin-keychain-new``:
 
 .. code-block:: shell
 
     export EPICS_ADMIN_TLS_KEYCHAIN=${XDG_CONFIG_HOME}/pva/1.5/admin.p12
 
-
-- *optionally*
-
-  - Configure PVACMS ADMIN user Access Control File (ACF) location
-  - An ACF file that controls access to PVACMS resources (certificates, etc.) is created at this location if it does not exist
-  - By default the file created ensures that administrator permissions are granted to any user that presents a certificate that is signed by the configured Root Certificate Authority and has CN="admin", O="", OU="", C="US"
-  - You can modify this file to add other admin users to the UAG section, or conditions to an existing or new RULES section
+- The access control file (ACF) that controls who can administer PVACMS. If the file doesn't
+  exist, PVACMS creates one that gives administrator rights to a client that connects with a
+  certificate whose CN is ``admin`` and that this certificate authority issued. To add
+  administrators, add their names to ``UAG(CMS_ADMIN)`` in the file, or run
+  ``pvacms --admin-keychain-new``:
 
 .. code-block:: shell
 
@@ -540,209 +376,179 @@ For MacOS
 
 .. code-block:: shell
 
-    pvacms -v
+    pvacms
 
 .. code-block:: console
 
     Certificate DB created  : /root/.local/share/pva/1.5/certs.db
-    2025-03-04T14:53:32.401223876 INFO pvxs.certs.cms 2535f0b8:7554235394877908901 *=> VALID
     Keychain file created   : /root/.config/pva/1.5/cert_auth.p12
     Created Default ACF file: /root/.config/pva/1.5/pvacms.acf
-    2025-03-04T14:53:32.538922876 INFO pvxs.certs.cms 2535f0b8:7810503273530005364 *=> VALID
+    Trust anchor file       : /root/.config/pva/1.5/trust_anchor.p12
     Keychain file created   : /root/.config/pva/1.5/admin.p12
-    2025-03-04T14:53:32.589539542 INFO pvxs.certs.cms 2535f0b8:15782598755272381308 *=> VALID
     Keychain file created   : /root/.config/pva/1.5/pvacms.p12
-    Effective config
-    EPICS_CERT_AUTH_COUNTRY=US
-    EPICS_CERT_AUTH_NAME=EPICS Root Certificate Authority
-    EPICS_CERT_AUTH_ORGANIZATION=certs.epics.org
-    EPICS_CERT_AUTH_ORGANIZATIONAL_UNIT=EPICS Certificate Authority
-    EPICS_CERT_AUTH_TLS_KEYCHAIN=/home/pvacms/.config/pva/1.5/cert_auth.p12
-    EPICS_PVACMS_ACF=/home/pvacms/.config/pva/1.5/pvacms.acf
-    EPICS_PVACMS_CERTS_REQUIRE_SUBSCRIPTION=DEFAULT
-    EPICS_PVACMS_CERT_STATUS_VALIDITY_MINS=30m
-    EPICS_PVACMS_CERT_VALIDITY=6M
-    EPICS_PVACMS_DB=/home/pvacms/.local/share/pva/1.5/certs.db
-    EPICS_PVACMS_DISALLOW_CUSTOM_DURATION=NO
-    EPICS_PVACMS_REQUIRE_APPROVAL=YES
-    EPICS_PVAS_AUTH_COUNTRY=US
-    EPICS_PVAS_AUTH_ORGANIZATION=certs.epics.org
-    EPICS_PVAS_AUTH_ORGANIZATIONAL_UNIT=EPICS Certificate Authority
-    EPICS_PVAS_AUTO_BEACON_ADDR_LIST=YES
-    EPICS_PVAS_BROADCAST_PORT=5076
-    EPICS_PVAS_CERT_PV_PREFIX=CERT
-    EPICS_PVAS_SERVER_PORT=5075
-    EPICS_PVAS_TLS_KEYCHAIN=/home/pvacms/.config/pva/1.5/pvacms.p12
-    EPICS_PVAS_TLS_OPTIONS=client_cert=optional on_expiration=fallback-to-tcp no_revocation_check
-    EPICS_PVAS_TLS_PORT=5076
-
     +=======================================+=======================================
-    | EPICS Secure PVAccess Certificate Management Service
+    | EPICS Secure PVAccess Certificate Management Service v1.1.0
     +---------------------------------------+---------------------------------------
-    | Certificate Database                  : /home/pvacms/.local/share/pva/1.5/certs.db
-    | Certificate Authority                 : CN = EPICS Root Certificate Authority, C = US, O = certs.epics.org, OU = EPICS Certificate Authority
-    | Certificate Authority Keychain File   : /home/pvacms/.config/pva/1.5/cert_auth.p12
-    | PVACMS Keychain File                  : /home/pvacms/.config/pva/1.5/pvacms.p12
-    | PVACMS Access Control File            : /home/pvacms/.config/pva/1.5/pvacms.acf
+    | Certificate Database                  : /root/.local/share/pva/1.5/certs.db
+    | Certificate Authority                 : CN = EPICS Root Certificate Authority, OU = EPICS Certificate Authority, O = certs.epics.org, C = US
+    | Issuer ID                             : 8945e7ae
+    | Issuer SKID                           : 8945e7ae24df14b1000cd633d3e93c1f9dcda44b
+    | Certificate Authority Keychain File   : /root/.config/pva/1.5/cert_auth.p12
+    | PVACMS Keychain File                  : /root/.config/pva/1.5/pvacms.p12
+    | PVACMS Access Control File            : /root/.config/pva/1.5/pvacms.acf
     +---------------------------------------+---------------------------------------
-    | PVACMS [2535f0b8] Service Running     |
+    | PVACMS Service Running                |
     +=======================================+=======================================
-
-The ``30m`` and ``6M`` values in the effective configuration use the
-shared :ref:`duration_strings` syntax.
 
 .. note::
 
-  Make a note of the certificates that are created
+  The ``Issuer ID`` is the first eight hexadecimal digits of the ``Issuer SKID``, the subject key
+  identifier of the certificate authority's certificate. Every certificate identifier from this
+  PVACMS starts with it, and its PV names include it. A client names the whole ``Issuer SKID``, in
+  ``EPICS_PVA_AUTH_ISSUER`` or with ``authnstd --issuer``, in its first certificate request, as the
+  :ref:`quick_start_std` shows.
 
-  - ``2535f0b8:7554235394877908901``  : Root Certificate Authority Certificate
-  - ``2535f0b8:7810503273530005364``  : Admin User Certificate
-  - ``2535f0b8:15782598755272381308`` : PVACMS Server Certificate
+Leave PVACMS running in this terminal.
 
 .. _spva_qs_admin:
 
 |step| Test
 ------------------------------------------------------
 
-|1|  Configure
+|1| Configure
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\²
-- in a different terminal open a shell to the same container:
+- Open a shell in the same container. If you built on macOS, open a second terminal instead:
 
 .. code-block:: shell
 
     docker exec -it ubuntu_pvxs /bin/bash
 
-----------------------
-
-- set up XDG environment if not already set, and set PATH
+- Set ``PROJECT_HOME`` to the directory that you built in, and set ``PATH``:
 
 .. code-block:: shell
 
     export PROJECT_HOME=/opt/epics
-    export XDG_DATA_HOME=${XDG_DATA_HOME-~/.local/share}
-    export XDG_CONFIG_HOME=${XDG_CONFIG_HOME-~/.config}
-    export PVXS_HOST_ARCH=$(${PROJECT_HOME}/epics-base/startup/EpicsHostArch)
-    export PATH="${PROJECT_HOME}/pvxs/bin/${PVXS_HOST_ARCH}:$PATH"
+    export EPICS_HOST_ARCH=$(${PROJECT_HOME}/epics-base/startup/EpicsHostArch)
+    export PATH="${PROJECT_HOME}/pvxs-cms/bin/${EPICS_HOST_ARCH}:${PROJECT_HOME}/pvxs/bin/${EPICS_HOST_ARCH}:$PATH"
 
-----------------------
-
-- configure the location of the Admin User's keychain file.
-
-We will be carrying out some protected operations so we will need to have access
-to the Admin User's keychain file
+- Use the administrator's keychain, because the following steps include administrator operations:
 
 .. code-block:: shell
 
-    export EPICS_PVA_TLS_KEYCHAIN=${XDG_CONFIG_HOME}/pva/1.5/admin.p12
+    export EPICS_PVA_TLS_KEYCHAIN=~/.config/pva/1.5/admin.p12
 
 
-|2|\Get Status
+|2| Get status
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- get the status of Root Certificate Authority Certificate
+- List the certificates:
 
 .. code-block:: shell
 
-    pvxcert 2535f0b8:7554235394877908901
+    pvxcert --list
+
+.. code-block:: console
+
+    Certificate                    Type       Subject                                                                                    Status  Expires                  Issued                   Status changed           Renew by                 Request
+    8945e7ae:14146527089551903681  CLIENT     CN=admin,C=US                                                                              VALID   2027-06-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2027-06-14 16:59:42 UTC
+    8945e7ae:17838649339356181037  IOC        CN=PVACMS Service,OU=EPICS PVA Certificate Management Service,O=certs.epics.org,C=US       VALID   2030-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2030-12-14 16:59:42 UTC
+    8945e7ae:05552388057410477412  CERT_AUTH  CN=EPICS Root Certificate Authority,OU=EPICS Certificate Authority,O=certs.epics.org,C=US  VALID   2030-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2030-12-14 16:59:42 UTC
+    8945e7ae:05552388057410477412  ROOT_AUTH  CN=EPICS Root Certificate Authority,OU=EPICS Certificate Authority,O=certs.epics.org,C=US  VALID   2030-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2026-12-14 16:59:42 UTC  2030-12-14 16:59:42 UTC  SELF
+
+The certificate authority appears twice: as a certificate (``CERT_AUTH``) and as the root of trust
+(``ROOT_AUTH``). The ``IOC`` row is the certificate that PVACMS uses for itself.
+
+- Get the status of the certificate authority's certificate:
+
+.. code-block:: shell
+
+    pvxcert 8945e7ae:05552388057410477412
 
 .. code-block:: console
 
     Certificate Status:
     ============================================
-    Certificate ID: 2535f0b8:7554235394877908901
+    Certificate ID: 8945e7ae:05552388057410477412
     Status        : VALID
-    Status Issued : 2025-03-04 15:27:10 UTC
-    Status Expires: 2025-03-04 15:57:10 UTC
+    Status Issued : 2026-12-14 17:00:38 UTC
+    Status Expires: 2026-12-14 17:30:38 UTC
     --------------------------------------------
 
-- check status of the Admin Certificate by file name
+- Show the administrator's keychain:
 
 .. code-block:: shell
 
-    pvxcert -f /root/.config/pva/1.5/admin.p12
+    pvxcert -f ~/.config/pva/1.5/admin.p12
 
 .. code-block:: console
 
     Certificate Details:
     ============================================
-    Certificate ID : 2535f0b8:7810503273530005364
+
+    Certificate ID : 8945e7ae:14146527089551903681
     Entity Subject : CN=admin, C=US
-    Issuer Subject : CN=EPICS Root Certificate Authority, C=US, O=certs.epics.org, OU=EPICS Certificate Authority
-    Valid From     : 2025-03-04 14:53:32 UTC
-    Expires On     : 2026-03-05 14:53:32 UTC
+    Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+    Valid From     : 2026-12-14 16:59:42 UTC
+    Expires On     : 2027-06-14 16:59:42 UTC
     --------------------------------------------
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
     Certificate Status:
     ============================================
-    Certificate ID: 2535f0b8:7810503273530005364
+    Certificate ID: 8945e7ae:14146527089551903681
     Status        : VALID
-    Status Issued : 2025-03-04 15:29:54 UTC
-    Status Expires: 2025-03-04 15:59:54 UTC
+    Status Issued : 2026-12-14 17:00:38 UTC
+    Status Expires: 2026-12-14 17:30:38 UTC
     --------------------------------------------
 
 
 |3| Revoke
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- revoke Admin User's certificate.
-
-Once this completes, the Admin user will lose administrator
-status
+- Try to revoke the administrator's certificate. PVACMS refuses, because an administrator can't
+  revoke their own certificate:
 
 .. code-block:: shell
 
-    pvxcert --revoke 2535f0b8:7810503273530005364
+    pvxcert --revoke 8945e7ae:14146527089551903681
 
 .. code-block:: console
 
-    Revoke ==> CERT:STATUS:2535f0b8:7810503273530005364 ==> Completed Successfully
+    Revoke ==> CERT:STATUS:8945e7ae:14146527089551903681
+    2026-12-14T18:00:38.850152000 ERR cms.certs.tool REVOKED Admin Self-Revoke not permitted on 8945e7ae:14146527089551903681 by TLS x509:8945e7ae:14146527089551903681:EPICS Root Certificate Authority/admin@127.0.0.1:54979
 
 ----------------------
 
-- try to revoke Root Certificate Authority Certificate
+Another administrator can revoke the ``admin`` certificate. To try it, add a second administrator,
+``operator``.
 
-Fail because Admin User's Certificate has been revoked
-
-.. code-block:: shell
-
-    pvxcert --revoke 2535f0b8:7554235394877908901
+- |terminal|\¹
+- Stop PVACMS with Ctrl+C:
 
 .. code-block:: console
 
-    Revoke ==> CERT:STATUS:2535f0b8:7554235394877908901
-    2025-03-04T15:38:09.101065420 ERR pvxs.certs.tool REVOKED operation not authorized on 2535f0b8:7554235394877908901
+    +=======================================+=======================================
+    | PVACMS Service Exiting                |
+    +=======================================+=======================================
 
-----------------------
-
-regenerate admin certificate
-
-- in the other other terminal window,  Stop PVACMS (ctrl-C)
+- Create a keychain for ``operator``:
 
 .. code-block:: shell
 
-    ^C
+    pvacms -a ~/.config/pva/1.5/operator.p12 --admin-keychain-new operator
 
 .. code-block:: console
 
-    PVACMS [2535f0b8] Service Exiting
+    Keychain file created   : /root/.config/pva/1.5/operator.p12
+    2026-12-14T18:01:00.827314000 WARN cms.certs.cms Admin user "operator" is an administrator of this PVACMS.  If the access security file was changed, restart the PVACMS for it to take effect
 
-- Create a new Admin User Certificate
+``--admin-keychain-new`` writes a keychain for the new administrator to the file that ``-a`` names,
+adds the name to ``UAG(CMS_ADMIN)`` in the access control file, and exits. It doesn't replace a
+keychain that already exists.
 
-.. code-block:: shell
-
-    pvacms --admin-keychain-new admin
-
-.. code-block:: console
-
-    2025-03-04T15:40:38.519777878 WARN pvxs.certs.file
-        Cert file backed up: /root/.config/pva/1.5/admin.p12 ==> /root/.config/pva/1.5/admin.2503041540.p12
-    Keychain file created   : /root/.config/pva/1.5/admin.p12
-    Admin user "admin" has been added to list of administrators of this PVACMS
-    Restart the PVACMS for it to take effect
-
-- Restart PVACMS
+- Restart PVACMS, so that it reads the changed access control file:
 
 .. code-block:: shell
 
@@ -750,4 +556,50 @@ regenerate admin certificate
 
 .. code-block:: console
 
-    PVACMS [2535f0b8] Service Running
+    +=======================================+=======================================
+    | EPICS Secure PVAccess Certificate Management Service v1.1.0
+    +---------------------------------------+---------------------------------------
+    | Certificate Database                  : /root/.local/share/pva/1.5/certs.db
+    | Certificate Authority                 : CN = EPICS Root Certificate Authority, OU = EPICS Certificate Authority, O = certs.epics.org, C = US
+    | Issuer ID                             : 8945e7ae
+    | Issuer SKID                           : 8945e7ae24df14b1000cd633d3e93c1f9dcda44b
+    | Certificate Authority Keychain File   : /root/.config/pva/1.5/cert_auth.p12
+    | PVACMS Keychain File                  : /root/.config/pva/1.5/pvacms.p12
+    | PVACMS Access Control File            : /root/.config/pva/1.5/pvacms.acf
+    +---------------------------------------+---------------------------------------
+    | PVACMS Service Running                |
+    +=======================================+=======================================
+
+----------------------
+
+- |terminal|\²
+- As ``operator``, revoke the ``admin`` certificate:
+
+.. code-block:: shell
+
+    export EPICS_PVA_TLS_KEYCHAIN=~/.config/pva/1.5/operator.p12
+    pvxcert --revoke 8945e7ae:14146527089551903681
+
+.. code-block:: console
+
+    Revoke ==> CERT:STATUS:8945e7ae:14146527089551903681 ==> Completed Successfully
+
+- Get the status of the ``admin`` certificate:
+
+.. code-block:: shell
+
+    pvxcert 8945e7ae:14146527089551903681
+
+.. code-block:: console
+
+    Certificate Status:
+    ============================================
+    Certificate ID: 8945e7ae:14146527089551903681
+    Status        : REVOKED
+    Status Issued : 2026-12-14 17:01:11 UTC
+    Status Expires: 2026-12-14 17:31:11 UTC
+    Revocation Date: 2026-12-14 17:01:11 UTC
+    --------------------------------------------
+
+A client stops using its certificate for TLS once the certificate is revoked, so the ``admin``
+keychain loses its administrator rights.

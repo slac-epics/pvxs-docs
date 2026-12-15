@@ -5,22 +5,24 @@
 
 This section contains a Quick Start |guide| for the Secure PVAccess *Kerberos Authenticator*.
 
-    The Kerberos Authenticator is an Authenticator that uses a kerberos ticket to create an X.509
+    The Kerberos authenticator, ``authnkrb``, exchanges a Kerberos ticket for an X.509
     certificate.
 
-    It takes the ``PRINCIPAL`` from the ticket and splits it up on '@' to extract the
-    ``common name``, and ``organization`` for the certificate's
-    subject while leaving the ``organizational unit`` blank.
+    It splits the principal of your ticket at the ``@``: the name becomes the certificate's
+    common name and the realm its organization, so ``softioc@EPICS.ORG`` gets
+    ``CN=softioc, O=EPICS.ORG``. The certificate has no organizational unit and no country.
 
-    The information
-    is sent to the PVACMS which validates that the request is authentic and the credentials
-    correct by contacting the KDC.  If all checks-out then certificates are generated in the ``VALID`` state.
+    ``authnkrb`` gets a service ticket for the PVACMS service principal,
+    ``pvacms/cluster@EPICS.ORG``, and sends it to PVACMS with the certificate creation request,
+    together with an integrity check over the public key. PVACMS accepts the service ticket with
+    its keytab, checks that the principal matches the name and organization in the request and
+    that the public key arrived intact, and issues the certificate in the ``VALID`` state.
 
-Our starting point for this Quick Start Guide is the end of the :ref:`quick_start_std` so if you haven't gone through it yet
-do that now then come back here.  You need to have users's configured (``pvacms``, ``admin``, ``softioc``, and ``client``).
-We will set up a containerised KDC and configure it so that the users can get tickets.  We will create
-a pvacms Kerberos service and provide PVACMS a keytab for passwordless authentication so that it can verify CCRs presented
-by clients requesting new certificates.
+This guide builds on the ``spva_std`` image of the :ref:`quick_start_std`, which has a PVACMS and
+the users ``pvacms``, ``admin``, ``softioc`` and ``client``. You run a Kerberos key distribution
+center in the container, give the users Kerberos principals, and give PVACMS a keytab so that it
+can verify the certificate requests that ``authnkrb`` sends. The steps follow the
+``example/docker/spva_krb`` directory of pvxs-cms.
 
 See :ref:`secure_pvaccess` for general documentation on Secure PVAccess.
 
@@ -33,86 +35,72 @@ Other Quick Start Guides:
 |learn| You will learn:
 ******************************
 
-- :ref:`Creating a containerised KDC <spva_qs_krb_kdc>`,
-- :ref:`Building PVXS with Kerberos Authenticator support <spva_qs_krb_build>`,
-- :ref:`Exporting pvacms keytab from KDC and configuring pvacms to use it <spva_qs_krb_pvacms>`,
-- :ref:`Creating certificates using the Kerberos Authenticator<spva_qs_krb_server>` and
-- :ref:`Connecting a Kerberos Client to an SPVA Server<spva_qs_krb_client>`
+- :ref:`Run a Kerberos key distribution center in a container <spva_qs_krb_kdc>`
+- :ref:`Export a keytab for PVACMS <spva_qs_krb_pvacms>`
+- :ref:`Build pvxs-cms with the Kerberos authenticator <spva_qs_krb_build>`
+- :ref:`Create certificates with the Kerberos authenticator <spva_qs_krb_server>`
+- :ref:`Connect a Kerberos client to a Secure PVAccess server <spva_qs_krb_client>`
 
 |pre-packaged|\Prepackaged
 ******************************
 
-If you want a prepackaged environment, try the following.  You will need three terminal sessions.
+To try a prepackaged environment, open three terminals.
 
 |1| Load image
 ------------------------------
 
 - |terminal|\¹
-- start new container with Prepackaged Secure PVAccess with Kerberos Authenticator and 4 Users
+- Start a container from the prepackaged image, which has Secure PVAccess, the Kerberos
+  authenticator and four users:
 
 .. code-block:: shell
 
     docker run -it --name spva_krb ghcr.io/slac-epics/spva_krb:latest
 
-.. code-block:: console
-
-    2025-03-08 14:40:43,319 CRIT Supervisor is running as root.  Privileges were not dropped because no user is specified in the config file.  If you intend to run as root, you can set user=root in the config file to avoid this message.
-    2025-03-08 14:40:43,319 INFO Included extra file "/etc/supervisor/conf.d/kadmind.conf" during parsing
-    2025-03-08 14:40:43,319 INFO Included extra file "/etc/supervisor/conf.d/krb5kdc.conf" during parsing
-    2025-03-08 14:40:43,319 INFO Included extra file "/etc/supervisor/conf.d/pvacms.conf" during parsing
-    2025-03-08 14:40:43,322 INFO supervisord started with pid 1
-    2025-03-08 14:40:44,334 INFO spawned: 'krb5-admin-server' with pid 7
-    2025-03-08 14:40:44,338 INFO spawned: 'krb5-kdc' with pid 8
-    2025-03-08 14:40:44,346 INFO spawned: 'pvacms' with pid 9
-    2025-03-08 14:40:45,589 INFO success: krb5-admin-server entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
-    2025-03-08 14:40:45,589 INFO success: krb5-kdc entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
-    2025-03-08 14:40:45,589 INFO success: pvacms entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
+``supervisord`` starts the key distribution center (``krb5-kdc``), the administration server
+(``krb5-admin-server``) and PVACMS (``pvacms``).
 
 |2| Service
 ------------------------------
 
 - |terminal|\²
-- log in as softioc service account
+- Read the ``Issuer SKID`` that PVACMS printed when it started:
+
+.. code-block:: shell
+
+    docker exec spva_krb grep 'Issuer SKID' /var/log/supervisor/pvacms.out.log
+
+.. code-block:: console
+
+    | Issuer SKID                           : a63069fad41ee40ae04a54554d952755ba38997b
+
+- Sign in as the ``softioc`` service account:
 
 .. code-block:: shell
 
     docker exec -it --user softioc spva_krb /bin/bash
 
-- get a kerberos ticket.  Enter "secret" as the password when prompted
+- Get a Kerberos ticket. Enter ``secret`` when prompted for the password:
 
 .. code-block:: shell
 
     kinit
 
-.. code-block:: console
-
-    Password for softioc@EPICS.ORG:
-
-.. code-block:: shell
-
-    klist
-
-.. code-block:: console
-
-    Ticket cache: FILE:/tmp/krb5cc_1003
-    Default principal: softioc@EPICS.ORG
-
-    Valid starting     Expires            Service principal
-    03/08/25 15:23:09  03/09/25 15:23:09  krbtgt/EPICS.ORG@EPICS.ORG
-    	renew until 03/08/25 15:23:09
-    03/08/25 15:23:21  03/09/25 15:23:09  pvacms/cluster@EPICS.ORG
-    	renew until 03/08/25 15:23:09
-
-- create a server certificate using the Kerberos Authenticator
+- Name the certificate authority to trust, using the ``Issuer SKID`` your PVACMS printed, and
+  create a server certificate:
 
 .. code-block:: shell
 
+    export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
     authnkrb -u server
 
 .. code-block:: console
 
     Keychain file created   : /home/softioc/.config/pva/1.5/server.p12
-    Certificate identifier  : 47530d89:3826361579604613181
+    Certificate identifier  : a63069fa:<serial>
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+
+- Check the certificate:
 
 .. code-block:: shell
 
@@ -122,64 +110,53 @@ If you want a prepackaged environment, try the following.  You will need three t
 
     Certificate Details:
     ============================================
-    Certificate ID : 47530d89:3826361579604613181
+
+    Certificate ID : a63069fa:<serial>
     Entity Subject : CN=softioc, O=EPICS.ORG
-    Issuer Subject : CN=EPICS Root Certificate Authority, C=US, O=certs.epics.org, OU=EPICS Certificate Authority
-    Valid From     : 2025-03-08 15:23:21 UTC
-    Expires On     : 2025-03-09 15:23:09 UTC
+    Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+    Valid From     : 2026-08-01 10:31:21 UTC
+    Expires On     : 2027-02-01 10:31:21 UTC
     --------------------------------------------
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
     Certificate Status:
     ============================================
-    Certificate ID: 47530d89:3826361579604613181
+    Certificate ID: a63069fa:<serial>
     Status        : VALID
-    Status Issued : 2025-03-08 15:47:14 UTC
-    Status Expires: 2025-03-08 16:17:14 UTC
+    Status Issued : 2026-08-01 10:32:05 UTC
+    Status Expires: 2026-08-01 11:02:05 UTC
     --------------------------------------------
 
 |3| Client
 ------------------------------
 
 - |terminal|\³
-- log in as a Secure PVAccess client
+- Sign in as a Secure PVAccess client:
 
 .. code-block:: shell
 
     docker exec -it --user client spva_krb /bin/bash
 
-- get a kerberos ticket.  Enter "secret" as the password when prompted
+- Get a Kerberos ticket. Enter ``secret`` when prompted for the password:
 
 .. code-block:: shell
 
     kinit
 
-.. code-block:: console
-
-    Password for client@EPICS.ORG:
+- Name the same certificate authority and create a client certificate:
 
 .. code-block:: shell
 
-    klist
-
-.. code-block:: console
-
-    Ticket cache: FILE:/tmp/krb5cc_1004
-    Default principal: client@EPICS.ORG
-
-    Valid starting     Expires            Service principal
-    03/08/25 15:27:50  03/09/25 15:27:50  krbtgt/EPICS.ORG@EPICS.ORG
-    	renew until 03/08/25 15:27:50
-
-- create a client certificate using the Kerberos Authenticator
-
-.. code-block:: shell
-
+    export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
     authnkrb
 
 .. code-block:: console
 
     Keychain file created   : /home/client/.config/pva/1.5/client.p12
-    Certificate identifier  : 47530d89:15177030356392297708
+    Certificate identifier  : a63069fa:<serial>
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+
+- Check the certificate:
 
 .. code-block:: shell
 
@@ -189,27 +166,28 @@ If you want a prepackaged environment, try the following.  You will need three t
 
     Certificate Details:
     ============================================
-    Certificate ID : 47530d89:15177030356392297708
+
+    Certificate ID : a63069fa:<serial>
     Entity Subject : CN=client, O=EPICS.ORG
-    Issuer Subject : CN=EPICS Root Certificate Authority, C=US, O=certs.epics.org, OU=EPICS Certificate Authority
-    Valid From     : 2025-03-08 15:31:44 UTC
-    Expires On     : 2025-03-09 15:27:50 UTC
+    Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+    Valid From     : 2026-08-01 10:35:48 UTC
+    Expires On     : 2027-02-01 10:35:48 UTC
     --------------------------------------------
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
     Certificate Status:
     ============================================
-    Certificate ID: 47530d89:15177030356392297708
+    Certificate ID: a63069fa:<serial>
     Status        : VALID
-    Status Issued : 2025-03-08 15:40:20 UTC
-    Status Expires: 2025-03-08 16:10:20 UTC
+    Status Issued : 2026-08-01 10:36:30 UTC
+    Status Expires: 2026-08-01 11:06:30 UTC
     --------------------------------------------
 
-
-|4| Start SoftIOC
+|4| Start the IOC
 ------------------------------
 
 - |terminal|\²
-- start SoftIOC
+- Start the IOC:
 
 .. code-block:: shell
 
@@ -221,25 +199,15 @@ If you want a prepackaged environment, try the following.  You will need three t
         -G ${PROJECT_HOME}/pvxs/test/image.json \
         -a ${PROJECT_HOME}/pvxs/test/testioc.tls.acf
 
-.. code-block:: console
-
-    INFO: PVXS QSRV2 is loaded, permitted, and ENABLED.
-    2025-03-08T15:36:11.265341125 WARN pvxs.tcp.init Server unable to bind TCP port 5075, falling back to [::]:39377
-    2025-03-08T15:36:11.265436375 WARN pvxs.tcp.init Server unable to bind TLS port 5076, falling back to [::]:34381
-    Starting iocInit
-    ############################################################################
-    ## EPICS R7.0.8.2-DEV
-    ## Rev. R7.0.8.1-123-g48607a42586b1a316cd6
-    ## Rev. Date Git: 2024-11-29 17:08:28 +0000
-    ############################################################################
-    iocRun: All initialization complete
-    epics>
+The IOC starts and shows the ``epics>`` prompt. PVACMS already listens on ports 5075 and 5076
+in this container, so the IOC warns ``Server unable to bind TCP port 5075`` and
+``Server unable to bind TLS port 5076`` and listens on other ports.
 
 |5| Get PV value
 ------------------------------
 
 - |terminal|\³
-- get a PV ``test:enumExample`` value from the SoftIOC
+- Get information about the PV ``test:enumExample`` from the IOC:
 
 .. code-block:: shell
 
@@ -250,15 +218,16 @@ If you want a prepackaged environment, try the following.  You will need three t
     Effective config
     EPICS_PVA_AUTO_ADDR_LIST=YES
     EPICS_PVA_BROADCAST_PORT=5076
-    EPICS_PVA_CONN_TMO=30
+    EPICS_PVA_CERT_PV_PREFIX=CERT
+    EPICS_PVA_CONN_TMO=30.000000
     EPICS_PVA_SERVER_PORT=5075
     EPICS_PVA_TLS_KEYCHAIN=/home/client/.config/pva/1.5/client.p12
     EPICS_PVA_TLS_OPTIONS=on_expiration=fallback-to-tcp
     EPICS_PVA_TLS_PORT=5076
-    XDG_CONFIG_HOME=/home/client/.config/pva/1.5
-    XDG_DATA_HOME=/home/client/.local/share/pva/1.5
-    # TLS x509:47530d89:3826361579604613181:EPICS Root Certificate Authority/softioc@172.17.0.2:34381
-    test:enumExample from 172.17.0.2:34381
+    XDG_CONFIG_HOME=/home/client/.config
+    XDG_DATA_HOME=/home/client/.local/share
+    # TLS x509:a63069fa:<serial>:EPICS Root Certificate Authority/softioc@<address>:<port>
+    test:enumExample from <address>:<port>
     struct "epics:nt/NTEnum:1.0" {
         struct "enum_t" {
             int32_t index
@@ -279,42 +248,69 @@ If you want a prepackaged environment, try the following.  You will need three t
         } display
     }
 
-- verify that connection is TLS
+The line that starts with ``# TLS`` shows that:
 
-- ``TLS x509:47530d89:3826361579604613181:EPICS Root Certificate Authority/softioc @ 172.17.0.2`` indicates that:
-
-  - The connection is ``TLS``,
-  - The Server end of the channel has been authenticated by the Root Certificate Authority ``EPICS Root Certificate Authority``
-  - The Server end of the channel's name has been authenticated as ``softioc`` and is connecting from host ``172.17.0.2``
+- the connection uses TLS,
+- the server proved its identity with the X.509 certificate ``a63069fa:<serial>``, the one
+  that ``authnkrb -u server`` created,
+- the certificate authority ``EPICS Root Certificate Authority`` vouches for that certificate,
+  and
+- the common name of the server's certificate is ``softioc``, and the server listens at
+  ``<address>:<port>``.
 
 |step-by-step| Step-By-Step
 ********************************
 
-+----------------------+---------------------+--------------------------+----------------------+--------------------------------------+-----------------------------------------------------------------------+
-| Env. *authnkrb*      | Env. *pvacms*       | Params. *authkrb*        | Params. *pvacms*     | Keys and Values                      | Description                                                           |
-+======================+=====================+==========================+======================+======================================+=======================================================================+
-||                     || KRB5_KTNAME        ||                         || ``--krb-keytab``    || {string location of keytab file}    || This is the keytab file shared with :ref:`pvacms` by the KDC so      |
-||                     ||                    ||                         ||                     || e.g. ``/etc/security/keytab``       || that it can verify kerberos tickets                                  |
-||                     +---------------------+|                         ||                     ||                                     ||                                                                      |
-||                     || KRB5_CLIENT_KTNAME ||                         ||                     ||                                     ||                                                                      |
-||                     ||                    ||                         ||                     ||                                     ||                                                                      |
-+----------------------+---------------------+--------------------------+----------------------+--------------------------------------+-----------------------------------------------------------------------+
-|| EPICS_AUTH_KRB_VALIDATOR_SERVICE          || ``--krb-validator``                            || {this is validator service name}    || The name of the service user created in the KDC that the pvacms      |
-||                                           ||                                                || e.g. ``pvacms``                     || service will log in as.  ``/cluster@{realm}`` will be added          |
-+--------------------------------------------+-------------------------------------------------+--------------------------------------+-----------------------------------------------------------------------+
-|| EPICS_AUTH_KRB_REALM                      || ``--krb-realm``                                || e.g. ``EPICS.ORG``                  || Kerberos REALM to authenticate against                               |
-+--------------------------------------------+-------------------------------------------------+--------------------------------------+-----------------------------------------------------------------------+
+``authnkrb`` and the Kerberos verifier in PVACMS read these settings:
 
+.. list-table::
+   :header-rows: 1
+   :widths: 26 16 14 18 26
 
-|step| Docker Image
+   * - Environment variable
+     - Option
+     - Read by
+     - Default
+     - Description
+   * - ``EPICS_PVA_AUTH_ISSUER``
+     - ``-i``, ``--issuer``
+     - ``authnkrb``
+     - none
+     - The ``Issuer SKID`` of the PVACMS to trust. The first request from a keychain that holds
+       no certificate authority needs it.
+   * - ``EPICS_PVA_AUTH_CERT_VALIDITY_MINS``
+     - ``-t``, ``--time``
+     - ``authnkrb``
+     - the PVACMS default
+     - How long the certificate is valid, for example ``30`` (minutes) or ``1d``.
+   * - ``EPICS_AUTH_KRB_VALIDATOR_SERVICE``
+     - ``--krb-validator``
+     - ``authnkrb``, ``pvacms``
+     - ``pvacms``
+     - The PVACMS service name. The service principal is this name followed by
+       ``/cluster@<realm>``, for example ``pvacms/cluster@EPICS.ORG``.
+   * - ``EPICS_AUTH_KRB_REALM``
+     - ``--krb-realm``
+     - ``authnkrb``, ``pvacms``
+     - ``authnkrb``: the realm of your ticket. ``pvacms``: ``EPICS.ORG``.
+     - The Kerberos realm.
+   * - ``KRB5_KTNAME``, or ``KRB5_CLIENT_KTNAME`` if that is not set
+     - ``--krb-keytab``
+     - ``pvacms``
+     - none
+     - The keytab that holds the key of the PVACMS service principal, for example
+       ``/home/pvacms/.config/krb5/pvacms.keytab``.
+
+|step| Docker image
 ------------------------------------------
 
-|1| Use a Prepackaged spva_std image
+|1| Use the ``spva_std`` image
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\¹
-- open a terminal and load pre-built image
-- don't forget to add /bin/bash at the end to suppress running the pvacms
+- Start a container from ``spva_std``, the image that ``spva_krb`` is built on. The final
+  ``/bin/bash`` replaces the image's command, so PVACMS does not start yet. Run the commands in
+  this terminal as ``root``, the container's default user.
 
 .. code-block:: shell
 
@@ -322,24 +318,17 @@ If you want a prepackaged environment, try the following.  You will need three t
 
 .. _spva_qs_krb_kdc:
 
-|step| KDC & KAdmin
+|step| Kerberos key distribution center
 ------------------------------------------
 
-This section shows how to install and configure a Kerberos KDC and kadmin.  This
-is included to enable you to test the Kerberos Authenticator before deploying it
-into your network.  It will enable you to configure EPICS agents that
-have valid kerberos tickets that can be exchanged for X.509 certificates
-using the Kerberos Authenticator.
-
+Run a Kerberos key distribution center and administration server in the container, so that you
+can try the Kerberos authenticator before you use it on your network.
 
 |1| Install prerequisites
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- Add kerberos dependencies
-
-  - krb5 admin server (kadmin)
-  - krb5 KDC
-  - libkrb5 development library for compiling pvxs with Kerberos Authenticator support
+Install the key distribution center, the administration server, and the Kerberos development
+library that ``authnkrb`` and PVACMS are built against:
 
 .. code-block:: shell
 
@@ -350,73 +339,10 @@ using the Kerberos Authenticator.
             krb5-kdc \
             libkrb5-dev
 
-.. code-block:: console
-
-    Hit:1 http://ports.ubuntu.com/ubuntu-ports noble InRelease
-    Get:2 http://ports.ubuntu.com/ubuntu-ports noble-updates InRelease [126 kB]
-    Get:3 http://ports.ubuntu.com/ubuntu-ports noble-backports InRelease [126 kB]
-    Get:4 http://ports.ubuntu.com/ubuntu-ports noble-security InRelease [126 kB]
-    ...
-    invoke-rc.d: policy-rc.d denied execution of start.
-    Setting up krb5-admin-server (1.20.1-6ubuntu2.5) ...
-    invoke-rc.d: could not determine current runlevel
-    invoke-rc.d: policy-rc.d denied execution of start.
-    Processing triggers for libc-bin (2.39-0ubuntu8.4) ...
-
-.. _spva_qs_krb_build:
-
-|2| Rebuild pvxs
+|2| Configure the key distribution center
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- enable Kerberos Authenticator by updating ``CONFIG_SITE.local``
-- do a clean rebuild of pvxs
-
-.. code-block:: shell
-
-    export PROJECT_HOME=/opt/epics
-    cd ${PROJECT_HOME}
-
-    cat >> CONFIG_SITE.local <<EOF
-    EVENT2_HAS_OPENSSL = YES
-    PVXS_ENABLE_PVACMS = YES
-    PVXS_ENABLE_KRB_AUTH = YES
-    EOF
-
-    cd pvxs && \
-    make distclean && make -j10 all
-
-.. code-block:: console
-
-    make -C ./configure realclean
-    make[1]: Entering directory '/opt/epics/pvxs/configure'
-    rm -rf O.*
-    make[1]: Leaving directory '/opt/epics/pvxs/configure'
-    make -C ./setup realclean
-    make[1]: Entering directory '/opt/epics/pvxs/setup'
-    rm -rf O.*
-    make[1]: Leaving directory '/opt/epics/pvxs/setup'
-    make -C ./src realclean
-    make[1]: Entering directory '/opt/epics/pvxs/src'
-    rm -rf O.*
-    make[1]: Leaving directory '/opt/epics/pvxs/src'
-    make -C ./tools realclean
-    make[1]: Entering directory '/opt/epics/pvxs/tools'
-    rm -rf O.*
-    make[1]: Leaving directory '/opt/epics/pvxs/tools'
-    ...
-    /usr/bin/g++ -o testtlswithcms  -L/opt/epics/epics-base/lib/linux-aarch64 -L/opt/epics/pvxs/lib/linux-aarch64 -Wl,-rpath,/opt/epics/epics-base/lib/linux-aarch64 -Wl,-rpath,/opt/epics/pvxs/lib/linux-aarch64     -Wl,--as-needed -Wl,--compress-debug-sections=zlib      -rdynamic         testtlswithcms.o certstatusfactory.o certstatusmanager.o certstatus.o    -lpvxs -lCom  -levent_openssl -levent_core -levent_pthreads -lssl -lcrypto
-    perl -CSD /opt/epics/epics-base/bin/linux-aarch64/makeTestfile.pl linux-aarch64 linux-aarch64 testtlswithcms.t testtlswithcms
-    make[2]: Leaving directory '/opt/epics/pvxs/test/O.linux-aarch64'
-    make[1]: Leaving directory '/opt/epics/pvxs/test'
-
-
-|3| Configure KDC and KAdmin
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- configure the KDC
-
-  - set standard ports (as its in the container it won't interact with your local network)
-  - define the realm as ``EPICS.ORG``
+- Define the realm ``EPICS.ORG`` and the ports its services listen on:
 
 .. code-block:: shell
 
@@ -441,9 +367,7 @@ using the Kerberos Authenticator.
     admin_server = FILE:/var/log/kadmin.log
     EOF
 
-- set kadmin access control list
-
-  - set administrator user to ``admin@EPICS.ORG``
+- Give ``admin@EPICS.ORG`` all administration rights:
 
 .. code-block:: shell
 
@@ -451,7 +375,7 @@ using the Kerberos Authenticator.
     admin@EPICS.ORG *
     EOF
 
-- set the KDC bad password file
+- Create the password dictionary that ``kdc.conf`` names:
 
 .. code-block:: shell
 
@@ -463,14 +387,11 @@ using the Kerberos Authenticator.
     kerberos
     EOF
 
-|4| Configure Kerberos Users
+|3| Configure Kerberos clients
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- set default kerberos user configuration
-
-  - default realm ``EPICS.ORG``
-  - don't lookup DNS (this is v.important)
-  - ticket lifetime 1 day and renewable up to 1 week
+Set the default realm ``EPICS.ORG``, find its key distribution center and administration server
+on this host, and ask for tickets that last 24 hours:
 
 .. code-block:: shell
 
@@ -498,45 +419,17 @@ using the Kerberos Authenticator.
         epics.org = EPICS.ORG
     EOF
 
-.. _spva_qs_krb_pvacms:
-
-|5| Make and Install Keytab for PVACMS
+|4| Create the principals
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- establish master password for kerberos database
+- Create the Kerberos database with the master password ``secret``:
 
 .. code-block:: shell
 
     kdb5_util create -s -P secret
 
-.. code-block:: console
-
-    Initializing database '/var/lib/krb5kdc/principal' for realm 'EPICS.ORG',
-    master key name 'K/M@EPICS.ORG'
-
-- start KDC and kadmin server temporarily to allow creation of various principals
-
-.. code-block:: shell
-
-    service krb5-kdc start && \
-    service krb5-admin-server start
-
-.. code-block:: console
-
-     * Starting Kerberos KDC krb5kdc                      [ OK ]
-     * Starting Kerberos administrative servers kadmind   [ OK ]
-
-- create kerberos principals
-
-  - ``admin`` user
-  - ``pvacms/cluster`` user
-
-    - note that this is created as a user (not a service)
-    - allocated a random password which is exported to the keytab and shared with pvacms user
-    - make sure that pvacms/cluster does not have the ``DISALLOW_SVR`` attribute set
-
-  - ``softioc`` user allowed to act as a server
-  - ``client`` user
+- Create the principals ``admin``, ``softioc`` and ``client`` with the password ``secret``, and
+  the PVACMS service principal ``pvacms/cluster@EPICS.ORG`` with a random key:
 
 .. code-block:: shell
 
@@ -545,57 +438,73 @@ using the Kerberos Authenticator.
     kadmin.local -q 'addprinc -pw secret -allow_svr softioc' && \
     kadmin.local -q 'addprinc -pw secret client'
 
-.. code-block:: console
+.. _spva_qs_krb_pvacms:
 
-    Authenticating as principal root/admin@EPICS.ORG with password.
-    No policy specified for admin@EPICS.ORG; defaulting to no policy
-    Principal "admin@EPICS.ORG" created.
-    Authenticating as principal root/admin@EPICS.ORG with password.
-    No policy specified for pvacms/cluster@EPICS.ORG; defaulting to no policy
-    Principal "pvacms/cluster@EPICS.ORG" created.
-    Authenticating as principal root/admin@EPICS.ORG with password.
-    No policy specified for softioc@EPICS.ORG; defaulting to no policy
-    Principal "softioc@EPICS.ORG" created.
-    Authenticating as principal root/admin@EPICS.ORG with password.
-    No policy specified for client@EPICS.ORG; defaulting to no policy
-    Principal "client@EPICS.ORG" created.
+|5| Export the PVACMS keytab
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- export the pvacms keytab that will allow it to log in without a password
-- copy it to the pvacms configuration directory and lock down access to it
+Write the key of ``pvacms/cluster@EPICS.ORG`` to a keytab that only the ``pvacms`` user can
+read. PVACMS uses it to accept the service tickets that ``authnkrb`` sends.
 
 .. code-block:: shell
 
+    mkdir -p /home/pvacms/.config/krb5/
     kadmin.local -q 'ktadd -k /home/pvacms/.config/krb5/pvacms.keytab pvacms/cluster@EPICS.ORG' && \
     chown pvacms:pvacms /home/pvacms/.config/krb5/pvacms.keytab && \
     chmod 600 /home/pvacms/.config/krb5/pvacms.keytab
 
-.. code-block:: console
+|step| PVACMS with the Kerberos authenticator
+------------------------------------------------
 
-    Authenticating as principal root/admin@EPICS.ORG with password.
-    Entry for principal pvacms/cluster@EPICS.ORG with kvno 2, encryption type aes256-cts-hmac-sha1-96 added to keytab WRFILE:/home/pvacms/.config/krb5/pvacms.keytab.
-    Entry for principal pvacms/cluster@EPICS.ORG with kvno 2, encryption type aes128-cts-hmac-sha1-96 added to keytab WRFILE:/home/pvacms/.config/krb5/pvacms.keytab.
-
-|6| Configure PVACMS for Kerberos Authenticator
+|1| Configure PVACMS
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- set up environment for pvacms
+PVACMS reads the keytab location from ``KRB5_KTNAME``, the variable the Kerberos library
+defines, and the realm from ``EPICS_AUTH_KRB_REALM``.
 
-  - location of keytab file.  Note that this uses the krb5 environment variable, not a Secure PVAccess specific one
-  - default realm name ``EPICS.ORG``
+- Set them in the shell of the ``pvacms`` user:
 
 .. code-block:: shell
 
-    cat >> /home/pvacms/.bashrc <<EOF
+    cat > /home/pvacms/.spva_krb_bashrc <<EOF
     export KRB5_KTNAME=/home/pvacms/.config/krb5/pvacms.keytab
     export KRB5_CLIENT_KTNAME=/home/pvacms/.config/krb5/pvacms.keytab
     export EPICS_AUTH_KRB_REALM=EPICS.ORG
     EOF
+    echo "source ~/.spva_krb_bashrc" >> /home/pvacms/.bashrc
 
+- Set them for the PVACMS that ``supervisord`` runs:
 
-|7| Configure Supervisor to run KDC and KAdmin
+.. code-block:: shell
+
+    echo 'environment=KRB5_KTNAME="/home/pvacms/.config/krb5/pvacms.keytab",KRB5_CLIENT_KTNAME="/home/pvacms/.config/krb5/pvacms.keytab",EPICS_AUTH_KRB_REALM="EPICS.ORG"' >> /etc/supervisor/conf.d/pvacms.conf
+
+.. _spva_qs_krb_build:
+
+|2| Rebuild pvxs-cms
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- configure kadmin supervisord
+Turn on the Kerberos authenticator in ``CONFIG_SITE.local`` and rebuild pvxs-cms.
+``PVXS_ENABLE_KRB_AUTH = YES`` builds ``authnkrb`` and adds the Kerberos verifier to
+``pvacms``.
+
+.. code-block:: shell
+
+    cd ${PROJECT_HOME}
+
+    cat >> CONFIG_SITE.local <<EOF
+    EVENT2_HAS_OPENSSL = YES
+    PVXS_ENABLE_PVACMS = YES
+    PVXS_ENABLE_KRB_AUTH = YES
+    EOF
+
+    cd pvxs-cms && \
+    make distclean && make -j$(nproc) all
+
+|3| Run the Kerberos services under ``supervisord``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Run the administration server:
 
 .. code-block:: shell
 
@@ -608,7 +517,7 @@ using the Kerberos Authenticator.
     stdout_logfile=/var/log/supervisor/kadmind.out.log
     EOF
 
-- configure KDC supervisord
+- Run the key distribution center:
 
 .. code-block:: shell
 
@@ -621,50 +530,55 @@ using the Kerberos Authenticator.
     stdout_logfile=/var/log/supervisor/krb5kdc.out.log
     EOF
 
-
-|8| Start Services
+|4| Start the services
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- make sure config dir exists in pvacms home before starting service
-
-.. code-block:: shell
-
-    mkdir -p /home/pvacms/.config/krb5/
-
-- update pvacms supervisor config to include Kerberos Authenticator configuration
-
-.. code-block:: shell
-
-    cat >> /etc/supervisor/conf.d/pvacms.conf <<EOF
-    environment=KRB5_KTNAME="/home/pvacms/.config/krb5/pvacms.keytab",KRB5_CLIENT_KTNAME="/home/pvacms/.config/krb5/pvacms.keytab",EPICS_AUTH_KRB_REALM="EPICS.ORG"
-    EOF
-
-- start KDC, kadmin daemon, and pvacms with Kerberos Authenticator support
+Start the key distribution center, the administration server and PVACMS. ``supervisord`` stays
+in the foreground.
 
 .. code-block:: shell
 
     /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
 
+PVACMS writes its output to ``/var/log/supervisor/pvacms.out.log``. When it starts, it prints
+this banner:
+
 .. code-block:: console
 
-    2025-03-10 02:31:38,694 INFO Included extra file "/etc/supervisor/conf.d/kadmind.conf" during parsing
-    2025-03-10 02:31:38,694 INFO Included extra file "/etc/supervisor/conf.d/krb5kdc.conf" during parsing
-    2025-03-10 02:31:38,694 INFO Included extra file "/etc/supervisor/conf.d/pvacms.conf" during parsing
-    2025-03-10 02:31:38,694 INFO Set uid to user 0 succeeded
-    2025-03-10 02:31:38,695 INFO supervisord started with pid 2275
-    2025-03-10 02:31:39,708 INFO spawned: 'krb5-admin-server' with pid 2276
-    2025-03-10 02:31:39,711 INFO spawned: 'krb5-kdc' with pid 2277
-    2025-03-10 02:31:39,719 INFO spawned: 'pvacms' with pid 2278
-    2025-03-10 02:31:40,825 INFO success: krb5-admin-server entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
-    2025-03-10 02:31:40,825 INFO success: krb5-kdc entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
-    2025-03-10 02:31:40,825 INFO success: pvacms entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
+    +=======================================+=======================================
+    | EPICS Secure PVAccess Certificate Management Service v1.1.0
+    +---------------------------------------+---------------------------------------
+    | Certificate Database                  : /home/pvacms/.local/share/pva/1.5/certs.db
+    | Certificate Authority                 : CN = EPICS Root Certificate Authority, OU = EPICS Certificate Authority, O = certs.epics.org, C = US
+    | Issuer ID                             : a63069fa
+    | Issuer SKID                           : a63069fad41ee40ae04a54554d952755ba38997b
+    | Certificate Authority Keychain File   : /home/pvacms/.config/pva/1.5/cert_auth.p12
+    | PVACMS Keychain File                  : /home/pvacms/.config/pva/1.5/pvacms.p12
+    | PVACMS Access Control File            : /home/pvacms/.config/pva/1.5/pvacms.acf
+    +---------------------------------------+---------------------------------------
+    | PVACMS Service Running                |
+    +=======================================+=======================================
+
+- |terminal|\²
+- In a second terminal, read the ``Issuer SKID`` from the log. Each user names it in their
+  first certificate request:
+
+.. code-block:: shell
+
+    docker exec spva_krb grep 'Issuer SKID' /var/log/supervisor/pvacms.out.log
+
+.. code-block:: console
+
+    | Issuer SKID                           : a63069fad41ee40ae04a54554d952755ba38997b
+
+Your PVACMS has its own certificate authority, so use the value it prints.
 
 .. _spva_qs_krb_server:
 
-|step| Run SoftIOC
+|step| Run the IOC
 ------------------------------------------
 
-|1| Login as softioc in a new shell
+|1| Sign in as ``softioc``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\²
@@ -673,39 +587,30 @@ using the Kerberos Authenticator.
 
     docker exec -it --user softioc spva_krb /bin/bash
 
-|3| kerberos login
+|2| Get a Kerberos ticket
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- do a kerberos login to get a kerberos ticket.  Enter "secret" as the password when prompted
+Get a ticket for ``softioc@EPICS.ORG``. Enter ``secret`` when prompted for the password:
 
 .. code-block:: shell
 
     kinit
 
-.. code-block:: console
+|3| Get a certificate
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-    Password for softioc@EPICS.ORG:
+- Name the certificate authority to trust, using the ``Issuer SKID`` your PVACMS printed.
+  Without it, ``authnkrb`` refuses the first request with ``No trusted issuer available``.
+  Later requests from the same keychain don't need it, because the keychain holds the
+  certificate authority.
 
 .. code-block:: shell
 
-    klist
+    export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
 
-.. code-block:: console
-
-    Ticket cache: FILE:/tmp/krb5cc_1003
-    Default principal: softioc@EPICS.ORG
-
-    Valid starting     Expires            Service principal
-    03/10/25 03:16:25  03/11/25 03:16:25  krbtgt/EPICS.ORG@EPICS.ORG
-    	renew until 03/10/25 03:16:25
-
-|3| Get Certificate
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- create a softioc server certificate
-
-  - creates softioc server certificate
-  - at location specified by ``EPICS_PVAS_TLS_KEYCHAIN`` or ``${XDG_CONFIG_HOME}/pva/1.5/server.p12`` by default
+- Create a server certificate. ``authnkrb -u server`` writes the keychain that
+  ``EPICS_PVAS_TLS_KEYCHAIN`` names, which the image sets to
+  ``${XDG_CONFIG_HOME}/pva/1.5/server.p12``:
 
 .. code-block:: shell
 
@@ -714,16 +619,13 @@ using the Kerberos Authenticator.
 .. code-block:: console
 
     Keychain file created   : /home/softioc/.config/pva/1.5/server.p12
-    Certificate identifier  : b271f07a:12421554925305118824
+    Certificate identifier  : a63069fa:<serial>
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
-|4| Check the certificate status is VALID
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The ``Primary Root CA`` line names the certificate authority that the new keychain trusts.
 
-- check that the generated certificate is ``VALID``
-- note that the *name* is ``softioc`` - picked up from ``principal`` in kerberos ticket
-- note that the *organization* is ``EPICS.ORG`` - picked up from ``REALM`` in kerberos ticket
-- note that the *expiration date* is the same as the expiration of the kerberos ticket
-- note that the *start date* is set to the date of certificate issuance
+|4| Check the certificate
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: shell
 
@@ -733,26 +635,35 @@ using the Kerberos Authenticator.
 
     Certificate Details:
     ============================================
-    Certificate ID : b271f07a:12421554925305118824
+
+    Certificate ID : a63069fa:<serial>
     Entity Subject : CN=softioc, O=EPICS.ORG
-    Issuer Subject : CN=EPICS Root Certificate Authority, C=US, O=certs.epics.org, OU=EPICS Certificate Authority
-    Valid From     : 2025-03-10 03:20:05 UTC
-    Expires On     : 2025-03-11 03:16:25 UTC
+    Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+    Valid From     : 2026-08-01 10:31:21 UTC
+    Expires On     : 2027-02-01 10:31:21 UTC
     --------------------------------------------
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
     Certificate Status:
     ============================================
-    Certificate ID: b271f07a:12421554925305118824
+    Certificate ID: a63069fa:<serial>
     Status        : VALID
-    Status Issued : 2025-03-10 03:22:14 UTC
-    Status Expires: 2025-03-10 03:52:14 UTC
+    Status Issued : 2026-08-01 10:32:05 UTC
+    Status Expires: 2026-08-01 11:02:05 UTC
     --------------------------------------------
 
+- The status is ``VALID`` without approval, because PVACMS verified your Kerberos ticket.
+- The common name ``softioc`` and the organization ``EPICS.ORG`` come from your principal.
+- ``Valid From`` is the time you ran ``authnkrb``.
+- ``Expires On`` is six months later, the default validity PVACMS gives server certificates.
+  Ask for another duration with ``-t``, or change the PVACMS default (see :ref:`pvacms`).
+- The end of your ticket is the certificate's renew-by date, unless the certificate expires
+  first. After it, PVACMS sets the status to ``PENDING_RENEWAL`` until the certificate is
+  renewed. ``authnkrb -D`` stays running and renews the certificate when PVACMS asks; it needs
+  a valid ticket at that time.
 
-|5| Run Secure PVAccess Service
+|5| Run the IOC
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- start the service
 
 .. code-block:: shell
 
@@ -764,26 +675,16 @@ using the Kerberos Authenticator.
         -G ${PROJECT_HOME}/pvxs/test/image.json \
         -a ${PROJECT_HOME}/pvxs/test/testioc.tls.acf
 
-.. code-block:: console
-
-    INFO: PVXS QSRV2 is loaded, permitted, and ENABLED.
-    2025-03-10T03:28:17.264206926 WARN pvxs.tcp.init Server unable to bind TCP port 5075, falling back to [::]:46831
-    2025-03-10T03:28:17.264284426 WARN pvxs.tcp.init Server unable to bind TLS port 5076, falling back to [::]:37027
-    Starting iocInit
-    ############################################################################
-    ## EPICS R7.0.8.2-DEV
-    ## Rev. R7.0.8.1-123-g48607a42586b1a316cd6
-    ## Rev. Date Git: 2024-11-29 17:08:28 +0000
-    ############################################################################
-    iocRun: All initialization complete
-    epics>
+The IOC starts and shows the ``epics>`` prompt. PVACMS already listens on ports 5075 and 5076
+in this container, so the IOC warns ``Server unable to bind TCP port 5075`` and
+``Server unable to bind TLS port 5076`` and listens on other ports.
 
 .. _spva_qs_krb_client:
 
-|step| SPVA Client
+|step| Secure PVAccess client
 ------------------------------------------
 
-|1| Login as client in a new shell
+|1| Sign in as ``client``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\³
@@ -792,59 +693,35 @@ using the Kerberos Authenticator.
 
     docker exec -it --user client spva_krb /bin/bash
 
-
-|2| kerberos login
+|2| Get a Kerberos ticket
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- do a kerberos login to get a kerberos ticket.  Enter "secret" as the password when prompted
+Get a ticket for ``client@EPICS.ORG``. Enter ``secret`` when prompted for the password:
 
 .. code-block:: shell
 
     kinit
 
-.. code-block:: console
-
-    Password for client@EPICS.ORG:
-
-.. code-block:: shell
-
-    klist
-
-.. code-block:: console
-
-    Ticket cache: FILE:/tmp/krb5cc_1004
-    Default principal: client@EPICS.ORG
-
-    Valid starting     Expires            Service principal
-    03/10/25 03:30:32  03/11/25 03:30:32  krbtgt/EPICS.ORG@EPICS.ORG
-    	renew until 03/10/25 03:30:32
-
-
-|3| Get Certificate
+|3| Get a certificate
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- create a client certificate
-
-  - creates a client certificate
-  - at location specified by ``EPICS_PVA_TLS_KEYCHAIN`` or ``${XDG_CONFIG_HOME}/pva/1.5/client.p12`` by default
+Name the certificate authority to trust and create a client certificate. ``authnkrb`` writes the
+keychain that ``EPICS_PVA_TLS_KEYCHAIN`` names, which the image sets to
+``${XDG_CONFIG_HOME}/pva/1.5/client.p12``:
 
 .. code-block:: shell
 
+    export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
     authnkrb
 
 .. code-block:: console
 
     Keychain file created   : /home/client/.config/pva/1.5/client.p12
-    Certificate identifier  : b271f07a:1204731550645534180
+    Certificate identifier  : a63069fa:<serial>
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
-|4| Check the certificate status is VALID
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- check that the generated certificate is ``VALID``
-- note that the *name* is ``client`` - picked up from ``principal`` in kerberos ticket
-- note that the *organization* is ``EPICS.ORG`` - picked up from ``REALM`` in kerberos ticket
-- note that the *expiration date* is the same as the expiration of the kerberos ticket
-- note that the *start date* is set to the date of certificate issuance
+|4| Check the certificate
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: shell
 
@@ -854,20 +731,26 @@ using the Kerberos Authenticator.
 
     Certificate Details:
     ============================================
-    Certificate ID : b271f07a:1204731550645534180
+
+    Certificate ID : a63069fa:<serial>
     Entity Subject : CN=client, O=EPICS.ORG
-    Issuer Subject : CN=EPICS Root Certificate Authority, C=US, O=certs.epics.org, OU=EPICS Certificate Authority
-    Valid From     : 2025-03-10 03:32:57 UTC
-    Expires On     : 2025-03-11 03:30:32 UTC
+    Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+    Valid From     : 2026-08-01 10:35:48 UTC
+    Expires On     : 2027-02-01 10:35:48 UTC
     --------------------------------------------
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
     Certificate Status:
     ============================================
-    Certificate ID: b271f07a:1204731550645534180
+    Certificate ID: a63069fa:<serial>
     Status        : VALID
-    Status Issued : 2025-03-10 03:33:58 UTC
-    Status Expires: 2025-03-10 04:03:58 UTC
+    Status Issued : 2026-08-01 10:36:30 UTC
+    Status Expires: 2026-08-01 11:06:30 UTC
     --------------------------------------------
+
+As for the server certificate, the common name ``client`` and the organization ``EPICS.ORG``
+come from your principal, ``Expires On`` is six months after ``Valid From`` by default, and the
+end of your ticket is the renew-by date.
 
 |5| Test TLS client operations
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -881,7 +764,7 @@ using the Kerberos Authenticator.
     test:structExample
     ...
 
-- show that TLS is being used
+- Show that the connection uses TLS:
 
 .. code-block:: shell
 
@@ -892,15 +775,16 @@ using the Kerberos Authenticator.
     Effective config
     EPICS_PVA_AUTO_ADDR_LIST=YES
     EPICS_PVA_BROADCAST_PORT=5076
-    EPICS_PVA_CONN_TMO=30
+    EPICS_PVA_CERT_PV_PREFIX=CERT
+    EPICS_PVA_CONN_TMO=30.000000
     EPICS_PVA_SERVER_PORT=5075
     EPICS_PVA_TLS_KEYCHAIN=/home/client/.config/pva/1.5/client.p12
     EPICS_PVA_TLS_OPTIONS=on_expiration=fallback-to-tcp
     EPICS_PVA_TLS_PORT=5076
-    XDG_CONFIG_HOME=/home/client/.config/pva/1.5
-    XDG_DATA_HOME=/home/client/.local/share/pva/1.5
-    # TLS x509:b271f07a:12421554925305118824:EPICS Root Certificate Authority/softioc@172.17.0.2:37027
-    test:enumExample from 172.17.0.2:37027
+    XDG_CONFIG_HOME=/home/client/.config
+    XDG_DATA_HOME=/home/client/.local/share
+    # TLS x509:a63069fa:<serial>:EPICS Root Certificate Authority/softioc@<address>:<port>
+    test:enumExample from <address>:<port>
     struct "epics:nt/NTEnum:1.0" {
         struct "enum_t" {
             int32_t index
@@ -923,10 +807,7 @@ using the Kerberos Authenticator.
 
 .. note::
 
-  - ``TLS x509:b271f07a:12421554925305118824:EPICS Root Certificate Authority/softioc @ 172.17.0.2`` indicates that:
-
-    - The connection is ``TLS``,
-    - The Server end of the channel has been authenticated by the Root Certificate Authority ``EPICS Root Certificate Authority``
-    - The Server end of the channel's name has been authenticated as ``softioc`` and is connecting from host ``172.17.0.2``
-
-
+  The line that starts with ``# TLS`` shows that the connection uses TLS, that the server
+  proved its identity with its X.509 certificate ``a63069fa:<serial>``, that the certificate
+  authority ``EPICS Root Certificate Authority`` vouches for that certificate, and that the
+  server's common name is ``softioc``.

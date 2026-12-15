@@ -5,36 +5,32 @@
 
 This section contains a Quick Start |guide| for the Secure PVAccess *LDAP Authenticator*.
 
-    The LDAP Authenticator is an Authenticator that creates an X.509
-    certificate from LDAP credentials.
+    The LDAP authenticator, ``authnldap``, creates an X.509 certificate for a user of a
+    Lightweight Directory Access Protocol (LDAP) directory.
 
-    It prompts the user to log in to the LDAP directory service.
-    It then signs a certificate creation request with its private key and passes
-    it to the PVACMS, which decodes it with the public key that
-    it finds in the LDAP directory entry for the user.  If this succeeds it means that the
-    requester holds the matching private key and so the certificate is generated.
+    It signs in to the directory as you, with your password, and stores the public key of your
+    key pair in your directory entry, in the attribute ``epicsPublicKey``. It then signs the
+    certificate creation request with the private key and sends it to PVACMS. PVACMS reads the
+    public key from your entry and verifies the signature. A valid signature shows that you hold
+    the private key that belongs to the entry, and PVACMS issues the certificate in the
+    ``VALID`` state.
 
-    It uses the LDAP username as the ``common name`` and then concatenates all the ``dc`` components it finds
-    to create the organisation while leaving the ``organizational unit`` blank.
-    e.g. ``dn: uid=admin,dc=epics,dc=org`` becomes ``CN=admin``, ``O=epics.org``.
+    The certificate's common name is your username and its organization is your organization,
+    for example ``CN=softioc, O=epics.org``. ``authnldap`` finds your entry from the two:
+    ``uid=softioc,ou=People,dc=epics,dc=org``, with one ``dc`` component for each dot-separated
+    part of the organization. The certificate has no organizational unit and no country.
 
-Our starting point for this Quick Start Guide is the end of the :ref:`quick_start_std` so if you haven't gone through it yet
-do that now then come back here.  You need to have user's configured (``pvacms``, ``admin``, ``softioc``, and ``client``).
-We will set up a containerised LDAP Service and configure it so that the users can log in.
+    ``authnldap`` signs in over an unencrypted ``ldap://`` connection, so the network carries
+    your password in clear text.
 
-When to use the LDAP Authenticator?
+Use the LDAP authenticator when your users sign in to the directory with a password. If your site
+authenticates users with Kerberos and keeps only profile information, such as groups and contact
+details, in the directory, use the Kerberos authenticator instead (see :ref:`quick_start_krb`).
 
-- Your network uses Kerberos for login
-
-  If, as is normally the case, you use Kerberos for authentication and
-  LDAP for user profile information - *group*, *contact details*, etc - then
-  use the Kerberos Authenticator.
-
-- Your network clients login directly to LDAP
-
-  If you've configured your LDAP server for user login then we will
-  show how you could use LDAP login credentials to get
-  an X.509 certificate.
+This guide builds on the ``spva_std`` image of the :ref:`quick_start_std`, which has a PVACMS and
+the users ``pvacms``, ``admin``, ``softioc`` and ``client``. You run an LDAP server in the
+container, load the users into the directory, and add the schema that holds each user's public
+key. The steps follow the ``example/docker/spva_ldap`` directory of pvxs-cms.
 
 See :ref:`secure_pvaccess` for general documentation on Secure PVAccess.
 
@@ -47,63 +43,67 @@ Other Quick Start Guides:
 |learn| You will learn:
 ******************************
 
-- :ref:`Creating a containerised LDAP Service <spva_qs_ldap_srv>`,
-- :ref:`Building PVXS with LDAP Authenticator support <spva_qs_ldap_build>`,
-- :ref:`Configuring the LDAP schema to support the LDAP Authenticator <spva_qs_ldap_pvacms>`,
-- :ref:`Creating certificates using the LDAP Authenticator<spva_qs_ldap_server>` and
-- :ref:`Connecting a LDAP Client to an SPVA Server<spva_qs_ldap_client>`
+- :ref:`Run an LDAP server in a container <spva_qs_ldap_srv>`
+- :ref:`Add the schema that holds each user's public key <spva_qs_ldap_pvacms>`
+- :ref:`Build pvxs-cms with the LDAP authenticator <spva_qs_ldap_build>`
+- :ref:`Create certificates with the LDAP authenticator <spva_qs_ldap_server>`
+- :ref:`Connect an LDAP client to a Secure PVAccess server <spva_qs_ldap_client>`
 
 |pre-packaged|\Prepackaged
 *********************************
 
-If you want a prepackaged environment, try the following.  You will need three terminal sessions.
+To try a prepackaged environment, open three terminals.
 
 |1| Load image
 ------------------------------
 
 - |terminal|\¹
-- start new container with Prepackaged Secure PVAccess with LDAP Authenticator and 4 Users
+- Start a container from the prepackaged image, which has Secure PVAccess, the LDAP
+  authenticator and four users:
 
 .. code-block:: shell
 
     docker run -it --name spva_ldap ghcr.io/slac-epics/spva_ldap:latest
 
-.. code-block:: console
-
-    2025-03-08 19:53:45,557 CRIT Supervisor is running as root.  Privileges were not dropped because no user is specified in the config file.  If you intend to run as root, you can set user=root in the config file to avoid this message.
-    2025-03-08 19:53:45,557 INFO Included extra file "/etc/supervisor/conf.d/ldap.conf" during parsing
-    2025-03-08 19:53:45,557 INFO Included extra file "/etc/supervisor/conf.d/pvacms.conf" during parsing
-    2025-03-08 19:53:45,557 INFO Included extra file "/etc/supervisor/conf.d/sssd.conf" during parsing
-    2025-03-08 19:53:45,559 INFO supervisord started with pid 1
-    2025-03-08 19:53:46,568 INFO spawned: 'ldap' with pid 7
-    2025-03-08 19:53:46,573 INFO spawned: 'pvacms' with pid 8
-    2025-03-08 19:53:46,574 INFO spawned: 'sssd' with pid 9
-    2025-03-08 19:53:47,688 INFO success: ldap entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
-    2025-03-08 19:53:47,688 INFO success: pvacms entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
-    2025-03-08 19:53:47,688 INFO success: sssd entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
+``supervisord`` starts the LDAP server (``ldap``), PVACMS (``pvacms``) and the System Security
+Services Daemon (``sssd``).
 
 |2| Service
 ------------------------------
 
 - |terminal|\²
-- log in as softioc service account
+- Read the ``Issuer SKID`` that PVACMS printed when it started:
+
+.. code-block:: shell
+
+    docker exec spva_ldap grep 'Issuer SKID' /var/log/supervisor/pvacms.out.log
+
+.. code-block:: console
+
+    | Issuer SKID                           : a63069fad41ee40ae04a54554d952755ba38997b
+
+- Sign in as the ``softioc`` service account:
 
 .. code-block:: shell
 
     docker exec -it --user softioc spva_ldap /bin/bash
 
-create a server certificate using the LDAP Authenticator, enter ``secret`` when prompted for LDAP password
+- Name the certificate authority to trust, using the ``Issuer SKID`` your PVACMS printed, and
+  create a server certificate. Enter ``secret`` when prompted for the password:
 
 .. code-block:: shell
 
+    export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
     authnldap -u server
 
 .. code-block:: console
 
-    Enter password for softioc@ca130cc9b352:
+    Enter password for softioc@epics.org:
     Keychain file created   : /home/softioc/.config/pva/1.5/server.p12
-    Certificate identifier  : 47530d89:12147807175996825338
+    Certificate identifier  : a63069fa:<serial>
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
+- Check the certificate:
 
 .. code-block:: shell
 
@@ -113,42 +113,49 @@ create a server certificate using the LDAP Authenticator, enter ``secret`` when 
 
     Certificate Details:
     ============================================
-    Certificate ID : 47530d89:12147807175996825338
+
+    Certificate ID : a63069fa:<serial>
     Entity Subject : CN=softioc, O=epics.org
-    Issuer Subject : CN=EPICS Root Certificate Authority, C=US, O=certs.epics.org, OU=EPICS Certificate Authority
-    Valid From     : 2025-03-08 19:56:17 UTC
-    Expires On     : 2026-03-08 19:56:17 UTC
+    Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+    Valid From     : 2026-08-01 10:31:21 UTC
+    Expires On     : 2027-02-01 10:31:21 UTC
     --------------------------------------------
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
     Certificate Status:
     ============================================
-    Certificate ID: 47530d89:12147807175996825338
+    Certificate ID: a63069fa:<serial>
     Status        : VALID
-    Status Issued : 2025-03-08 19:57:22 UTC
-    Status Expires: 2025-03-08 20:27:22 UTC
+    Status Issued : 2026-08-01 10:32:05 UTC
+    Status Expires: 2026-08-01 11:02:05 UTC
     --------------------------------------------
 
 |3| Client
 ------------------------------
 
 - |terminal|\³
-- log in as a Secure PVAccess client
+- Sign in as a Secure PVAccess client:
 
 .. code-block:: shell
 
     docker exec -it --user client spva_ldap /bin/bash
 
-- create a client certificate using the LDAP Authenticator, enter ``secret`` when prompted for LDAP password
+- Name the same certificate authority and create a client certificate. Enter ``secret`` when
+  prompted for the password:
 
 .. code-block:: shell
 
+    export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
     authnldap
 
 .. code-block:: console
 
     Enter password for client@epics.org:
     Keychain file created   : /home/client/.config/pva/1.5/client.p12
-    Certificate identifier  : 47530d89:11547935522995899879
+    Certificate identifier  : a63069fa:<serial>
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+
+- Check the certificate:
 
 .. code-block:: shell
 
@@ -158,27 +165,28 @@ create a server certificate using the LDAP Authenticator, enter ``secret`` when 
 
     Certificate Details:
     ============================================
-    Certificate ID : 47530d89:11547935522995899879
+
+    Certificate ID : a63069fa:<serial>
     Entity Subject : CN=client, O=epics.org
-    Issuer Subject : CN=EPICS Root Certificate Authority, C=US, O=certs.epics.org, OU=EPICS Certificate Authority
-    Valid From     : 2025-03-08 20:00:41 UTC
-    Expires On     : 2026-03-08 20:00:41 UTC
+    Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+    Valid From     : 2026-08-01 10:35:48 UTC
+    Expires On     : 2027-02-01 10:35:48 UTC
     --------------------------------------------
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
     Certificate Status:
     ============================================
-    Certificate ID: 47530d89:11547935522995899879
+    Certificate ID: a63069fa:<serial>
     Status        : VALID
-    Status Issued : 2025-03-08 20:01:59 UTC
-    Status Expires: 2025-03-08 20:31:59 UTC
+    Status Issued : 2026-08-01 10:36:30 UTC
+    Status Expires: 2026-08-01 11:06:30 UTC
     --------------------------------------------
 
-
-|4| Start SoftIOC
+|4| Start the IOC
 ------------------------------
 
 - |terminal|\²
-- start SoftIOC
+- Start the IOC:
 
 .. code-block:: shell
 
@@ -190,25 +198,15 @@ create a server certificate using the LDAP Authenticator, enter ``secret`` when 
         -G ${PROJECT_HOME}/pvxs/test/image.json \
         -a ${PROJECT_HOME}/pvxs/test/testioc.tls.acf
 
-.. code-block:: console
-
-    INFO: PVXS QSRV2 is loaded, permitted, and ENABLED.
-    2025-03-08T20:02:23.012770920 WARN pvxs.tcp.init Server unable to bind TCP port 5075, falling back to [::]:40965
-    2025-03-08T20:02:23.012856587 WARN pvxs.tcp.init Server unable to bind TLS port 5076, falling back to [::]:35255
-    Starting iocInit
-    ############################################################################
-    ## EPICS R7.0.8.2-DEV
-    ## Rev. R7.0.8.1-123-g48607a42586b1a316cd6
-    ## Rev. Date Git: 2024-11-29 17:08:28 +0000
-    ############################################################################
-    iocRun: All initialization complete
-    epics>
+The IOC starts and shows the ``epics>`` prompt. PVACMS already listens on ports 5075 and 5076
+in this container, so the IOC warns ``Server unable to bind TCP port 5075`` and
+``Server unable to bind TLS port 5076`` and listens on other ports.
 
 |5| Get PV value
 ------------------------------
 
 - |terminal|\³
-- get a PV ``test:enumExample`` value from the SoftIOC
+- Get information about the PV ``test:enumExample`` from the IOC:
 
 .. code-block:: shell
 
@@ -219,15 +217,16 @@ create a server certificate using the LDAP Authenticator, enter ``secret`` when 
     Effective config
     EPICS_PVA_AUTO_ADDR_LIST=YES
     EPICS_PVA_BROADCAST_PORT=5076
-    EPICS_PVA_CONN_TMO=30
+    EPICS_PVA_CERT_PV_PREFIX=CERT
+    EPICS_PVA_CONN_TMO=30.000000
     EPICS_PVA_SERVER_PORT=5075
     EPICS_PVA_TLS_KEYCHAIN=/home/client/.config/pva/1.5/client.p12
     EPICS_PVA_TLS_OPTIONS=on_expiration=fallback-to-tcp
     EPICS_PVA_TLS_PORT=5076
-    XDG_CONFIG_HOME=/home/client/.config/pva/1.5
-    XDG_DATA_HOME=/home/client/.local/share/pva/1.5
-    # TLS x509:47530d89:12147807175996825338:EPICS Root Certificate Authority/softioc@172.17.0.2:35255
-    test:enumExample from 172.17.0.2:35255
+    XDG_CONFIG_HOME=/home/client/.config
+    XDG_DATA_HOME=/home/client/.local/share
+    # TLS x509:a63069fa:<serial>:EPICS Root Certificate Authority/softioc@<address>:<port>
+    test:enumExample from <address>:<port>
     struct "epics:nt/NTEnum:1.0" {
         struct "enum_t" {
             int32_t index
@@ -248,40 +247,79 @@ create a server certificate using the LDAP Authenticator, enter ``secret`` when 
         } display
     }
 
-- verify that connection is TLS
+The line that starts with ``# TLS`` shows that:
 
-- ``TLS x509:47530d89:12147807175996825338:EPICS Root Certificate Authority/softioc @ 172.17.0.2`` indicates that:
-
-  - The connection is ``TLS``,
-  - The Server end of the channel has been authenticated by the Root Certificate Authority ``EPICS Root Certificate Authority``
-  - The Server end of the channel's name has been authenticated as ``softioc`` and is connecting from host ``172.17.0.2``
+- the connection uses TLS,
+- the server proved its identity with the X.509 certificate ``a63069fa:<serial>``, the one
+  that ``authnldap -u server`` created,
+- the certificate authority ``EPICS Root Certificate Authority`` vouches for that certificate,
+  and
+- the common name of the server's certificate is ``softioc``, and the server listens at
+  ``<address>:<port>``.
 
 |step-by-step| Step-By-Step
 ********************************
 
-+--------------------+--------------------------+--------------------------+--------------------------+---------------------------------------+------------------------------------------------------------+
-| Env. *authnldap*   | Env. *pvacms*            | Params. *authldap*       | Params. *pvacms*         | Keys and Values                       | Description                                                |
-+====================+==========================+==========================+==========================+=======================================+============================================================+
-||                   ||                         || ``-p``                  ||                         || {LDAP account password}              || password for the given LDAP user account                  |
-||                   ||                         || ``--password``          ||                         || e.g. ``secret``                      ||                                                           |
-+--------------------+--------------------------+--------------------------+--------------------------+---------------------------------------+------------------------------------------------------------+
-|| EPICS_AUTH_LDAP_HOST                         ||                                                    || {hostname of LDAP server}            || Trusted hostname of the LDAP server                       |
-||                                              || ``--ldap-host``                                    || e.g. ``ldap.stanford.edu``           ||                                                           |
-+-----------------------------------------------+-----------------------------------------------------+---------------------------------------+------------------------------------------------------------+
-|| EPICS_AUTH_LDAP_PORT                         ||                                                    || <port_number>                        || LDAP server port number. Default is 389                   |
-||                                              || ``--ldap-port``                                    || e.g. ``389``                         ||                                                           |
-+-----------------------------------------------+-----------------------------------------------------+---------------------------------------+------------------------------------------------------------+
+``authnldap`` and the LDAP verifier in PVACMS read these settings:
 
+.. list-table::
+   :header-rows: 1
+   :widths: 26 16 14 18 26
 
-|step| Docker Image
+   * - Environment variable
+     - Option
+     - Read by
+     - Default
+     - Description
+   * - ``EPICS_PVA_AUTH_ISSUER``
+     - ``-i``, ``--issuer``
+     - ``authnldap``
+     - none
+     - The ``Issuer SKID`` of the PVACMS to trust. The first request from a keychain that holds
+       no certificate authority needs it.
+   * - ``EPICS_PVA_AUTH_NAME``, or ``EPICS_PVAS_AUTH_NAME`` for server certificates
+     - ``-n``, ``--name``
+     - ``authnldap``
+     - your account name
+     - Your username: the ``uid`` of your directory entry and the certificate's common name.
+   * - ``EPICS_PVA_AUTH_ORGANIZATION``, or ``EPICS_PVAS_AUTH_ORGANIZATION`` for server
+       certificates
+     - ``-o``, ``--organization``
+     - ``authnldap``
+     - the host name
+     - Your organization, for example ``epics.org``: the ``dc`` components of your directory
+       entry and the certificate's organization.
+   * - none
+     - ``-p``, ``--password``
+     - ``authnldap``
+     - none
+     - Your directory password. Without it, ``authnldap`` prompts for it.
+   * - ``EPICS_PVA_AUTH_CERT_VALIDITY_MINS``
+     - ``-t``, ``--time``
+     - ``authnldap``
+     - the PVACMS default
+     - How long the certificate is valid, for example ``30`` (minutes) or ``1d``.
+   * - ``EPICS_AUTH_LDAP_HOST``
+     - ``--ldap-host``
+     - ``authnldap``, ``pvacms``
+     - ``localhost``
+     - The LDAP server.
+   * - ``EPICS_AUTH_LDAP_PORT``
+     - ``--ldap-port``
+     - ``authnldap``, ``pvacms``
+     - ``389``
+     - The LDAP server port.
+
+|step| Docker image
 ------------------------------------------
 
-|1| Use a Prepackaged spva_std image
+|1| Use the ``spva_std`` image
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\¹
-- open a terminal and load pre-built image
-- don't forget to add /bin/bash at the end to suppress running the pvacms
+- Start a container from ``spva_std``, the image that ``spva_ldap`` is built on. The final
+  ``/bin/bash`` replaces the image's command, so PVACMS does not start yet. Run the commands in
+  this terminal as ``root``, the container's default user.
 
 .. code-block:: shell
 
@@ -289,23 +327,17 @@ create a server certificate using the LDAP Authenticator, enter ``secret`` when 
 
 .. _spva_qs_ldap_srv:
 
-|step| LDAP Service
+|step| LDAP server
 ------------------------------------------
 
-This section shows how to install and configure a LDAP Service.  This
-is included to enable you to test the LDAP Authenticator before deploying it
-into your network.  It will enable you to configure EPICS agents to
-log in to the LDAP service using the LDAP Authenticator to authenticate and
-then generate X.509 certificates.
-
+Run an LDAP server in the container, so that you can try the LDAP authenticator before you use it
+on your network.
 
 |1| Install prerequisites
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- pre-seed debconf for slapd so that it uses our desired domain and organization
-
-  - domain: ``epics.org``
-  - organization: ``EPICS``
+- Answer the ``slapd`` package questions in advance: the domain ``epics.org``, the organization
+  ``EPICS``, the administrator password ``secret`` and the ``MDB`` back end:
 
 .. code-block:: shell
 
@@ -321,13 +353,8 @@ then generate X.509 certificates.
     echo "slapd slapd/purge_database boolean true" | debconf-set-selections && \
     echo "slapd slapd/move_old_database boolean true" | debconf-set-selections
 
-- Add LDAP dependencies
-
-  - ``slapd`` - LDAP service
-  - ``ldap-utils`` - LDAP utilities
-  - ``sssd`` - sssd daemon for centralised identity service access
-  - ``libldap2-dev`` - development library for compiling pvxs with LDAP Authenticator support
-  - ``libnss`` and ``libpam`` - development libraries that integrate ``sssd`` with ``LDAP``
+- Install the OpenLDAP server and tools, the System Security Services Daemon, and the LDAP
+  development library that ``authnldap`` and PVACMS are built against:
 
 .. code-block:: shell
 
@@ -341,106 +368,23 @@ then generate X.509 certificates.
         libpam-sss && \
     rm -rf /var/lib/apt/lists/*
 
-.. code-block:: console
-
-    Hit:1 http://ports.ubuntu.com/ubuntu-ports noble InRelease
-    Get:2 http://ports.ubuntu.com/ubuntu-ports noble-updates InRelease [126 kB]
-    Get:3 http://ports.ubuntu.com/ubuntu-ports noble-backports InRelease [126 kB]
-    Get:4 http://ports.ubuntu.com/ubuntu-ports noble-security InRelease [126 kB]
-    Get:5 http://ports.ubuntu.com/ubuntu-ports noble-updates/main arm64 Packages [1147 kB]
-    Get:6 http://ports.ubuntu.com/ubuntu-ports noble-updates/multiverse arm64 Packages [32.7 kB]
-    Get:7 http://ports.ubuntu.com/ubuntu-ports noble-updates/restricted arm64 Packages [1076 kB]
-    Get:8 http://ports.ubuntu.com/ubuntu-ports noble-updates/universe arm64 Packages [1305 kB]
-    Get:9 http://ports.ubuntu.com/ubuntu-ports noble-security/universe arm64 Packages [1028 kB]
-    ...
-    warn: The home directory `/var/lib/sss' already exists.  Not touching this directory.
-    warn: Warning: The home directory `/var/lib/sss' does not belong to the user you are currently creating.
-    invoke-rc.d: could not determine current runlevel
-    invoke-rc.d: policy-rc.d denied execution of start.
-    Setting up sssd-proxy (2.9.4-1.1ubuntu6.2) ...
-    Setting up sssd-ad-common (2.9.4-1.1ubuntu6.2) ...
-    Setting up sssd-krb5-common (2.9.4-1.1ubuntu6.2) ...
-    Setting up sssd-krb5 (2.9.4-1.1ubuntu6.2) ...
-    Setting up sssd-ldap (2.9.4-1.1ubuntu6.2) ...
-    Setting up sssd-ad (2.9.4-1.1ubuntu6.2) ...
-    Setting up sssd-ipa (2.9.4-1.1ubuntu6.2) ...
-    Setting up sssd (2.9.4-1.1ubuntu6.2) ...
-    Processing triggers for libc-bin (2.39-0ubuntu8.4) ...
-
-.. _spva_qs_ldap_build:
-
-|2| Rebuild pvxs
+|2| Configure the LDAP server
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- enable LDAP Authenticator by updating ``CONFIG_SITE.local``
-- do a clean rebuild of pvxs
-
-.. code-block:: shell
-
-    cd ${PROJECT_HOME}
-
-    cat >> CONFIG_SITE.local <<EOF
-    EVENT2_HAS_OPENSSL = YES
-    PVXS_ENABLE_PVACMS = YES
-    PVXS_ENABLE_LDAP_AUTH = YES
-    EOF
-
-    cd pvxs && \
-    make distclean && \
-    make -j10 all
-
-.. code-block:: console
-
-    make -C ./configure realclean
-    make[1]: Entering directory '/opt/epics/pvxs/configure'
-    rm -rf O.*
-    make[1]: Leaving directory '/opt/epics/pvxs/configure'
-    make -C ./setup realclean
-    make[1]: Entering directory '/opt/epics/pvxs/setup'
-    rm -rf O.*
-    make[1]: Leaving directory '/opt/epics/pvxs/setup'
-    make -C ./src realclean
-    make[1]: Entering directory '/opt/epics/pvxs/src'
-    rm -rf O.*
-    make[1]: Leaving directory '/opt/epics/pvxs/src'
-    make -C ./tools realclean
-    make[1]: Entering directory '/opt/epics/pvxs/tools'
-    ...
-    perl -CSD /opt/epics/epics-base/bin/linux-aarch64/makeTestfile.pl linux-aarch64 linux-aarch64 testtls.t testtls
-    /usr/bin/g++ -o testtlswithcmsandstapling  -L/opt/epics/epics-base/lib/linux-aarch64 -L/opt/epics/pvxs/lib/linux-aarch64 -Wl,-rpath,/opt/epics/epics-base/lib/linux-aarch64 -Wl,-rpath,/opt/epics/pvxs/lib/linux-aarch64     -Wl,--as-needed -Wl,--compress-debug-sections=zlib      -rdynamic         testtlswithcmsandstapling.o certstatusfactory.o certstatusmanager.o certstatus.o    -lpvxs -lCom  -levent_openssl -levent_core -levent_pthreads -lssl -lcrypto
-    perl -CSD /opt/epics/epics-base/bin/linux-aarch64/makeTestfile.pl linux-aarch64 linux-aarch64 testtlswithcmsandstapling.t testtlswithcmsandstapling
-    /usr/bin/g++ -o testtlswithcms  -L/opt/epics/epics-base/lib/linux-aarch64 -L/opt/epics/pvxs/lib/linux-aarch64 -Wl,-rpath,/opt/epics/epics-base/lib/linux-aarch64 -Wl,-rpath,/opt/epics/pvxs/lib/linux-aarch64     -Wl,--as-needed -Wl,--compress-debug-sections=zlib      -rdynamic         testtlswithcms.o certstatusfactory.o certstatusmanager.o certstatus.o    -lpvxs -lCom  -levent_openssl -levent_core -levent_pthreads -lssl -lcrypto
-    perl -CSD /opt/epics/epics-base/bin/linux-aarch64/makeTestfile.pl linux-aarch64 linux-aarch64 testtlswithcms.t testtlswithcms
-    make[2]: Leaving directory '/opt/epics/pvxs/test/O.linux-aarch64'
-    make[1]: Leaving directory '/opt/epics/pvxs/test'
-
-|3| Configure LDAP
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- Remove the default LDAP configuration and reconfigure slapd non-interactively
+Remove the default configuration and configure ``slapd`` again from your answers:
 
 .. code-block:: shell
 
     rm -rf /etc/ldap/slapd.d && \
     dpkg-reconfigure -f noninteractive slapd
 
-.. code-block:: console
+.. _spva_qs_ldap_pvacms:
 
-    invoke-rc.d: could not determine current runlevel
-    invoke-rc.d: policy-rc.d denied execution of stop.
-    invoke-rc.d: could not determine current runlevel
-    invoke-rc.d: policy-rc.d denied execution of stop.
-      Moving old database directory to /var/backups:
-      - directory unknown... done.
-      Creating initial configuration... done.
-      Creating LDAP directory... done.
-    invoke-rc.d: could not determine current runlevel
-    invoke-rc.d: policy-rc.d denied execution of start.
+|3| Add the EPICS schema
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- create epics custom schema addition to enable LDAP Authenticator
-
-  - this schema addition will hold the public key for each LDAP user
-  - acl protects it so that only the user themselves can write to it but it is readable by anyone
+- Define the attribute ``epicsPublicKey``, which holds a user's public key, and the auxiliary
+  object class ``epicsAuxiliary``, which lets an entry carry it:
 
 .. code-block:: shell
 
@@ -463,6 +407,9 @@ then generate X.509 certificates.
         MAY ( epicsPublicKey ) )
     EOF
 
+- Let each user write their own ``epicsPublicKey`` and let anyone read it. ``authnldap`` writes
+  it while signed in as the user, and PVACMS reads it without signing in:
+
 .. code-block:: shell
 
     cat > /tmp/epics-acl.ldif <<EOF
@@ -472,43 +419,29 @@ then generate X.509 certificates.
     olcAccess: {0}to attrs=epicsPublicKey by self write by users read by anonymous read
     EOF
 
+- Start ``slapd`` in the background, wait until it answers, load both files, and stop it:
+
 .. code-block:: shell
 
-    /usr/sbin/slapd -h "ldap:/// ldapi:///" -u openldap & \
-    sleep 5 && \
-    ldapadd -Y EXTERNAL -H ldapi:/// -f /tmp/epics-schema.ldif && \
-    ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/epics-acl.ldif && \
-    pkill slapd && \
-    sleep 2 && \
-    rm -f /tmp/epics-schema.ldif /tmp/epics-acl.ldif
+    mkdir -p /run/slapd && chown openldap:openldap /run/slapd
+    /usr/sbin/slapd -h "ldap:/// ldapi:///" -u openldap -d 256 >/tmp/slapd.log 2>&1 &
+    SLAPD_PID=$!
+    for i in $(seq 1 60); do
+        ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=config -s base 1.1 >/dev/null 2>&1 && break
+        sleep 0.5
+    done
+    ldapadd    -Y EXTERNAL -H ldapi:/// -f /tmp/epics-schema.ldif
+    ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/epics-acl.ldif
+    kill $SLAPD_PID
+    wait $SLAPD_PID 2>/dev/null || true
+    rm -f /tmp/epics-schema.ldif /tmp/epics-acl.ldif /tmp/slapd.log
 
-.. code-block:: console
-
-    [1] 2802
-
-    [1]+  Done                    /usr/sbin/slapd -h "ldap:/// ldapi:///" -u openldap
-    SASL/EXTERNAL authentication started
-    SASL username: gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth
-    SASL SSF: 0
-    adding new entry "cn=epics,cn=schema,cn=config"
-
-    SASL/EXTERNAL authentication started
-    SASL username: gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth
-    SASL SSF: 0
-    modifying entry "olcDatabase={1}mdb,cn=config"
-
-
-|4| Configure LDAP Users
+|4| Load the users
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- create LDAP users
-
-  - base dn: ``dc=epics``, ``dc=org``
-  - users: ``admin``, ``pvacms``, ``softioc``, ``client``
-  - posix groups: ``admin``, ``pvacms``, ``softioc``, ``client``
-  - groups: ``users``, ``servers``, ``clients``, ``services``
-  - linux mappings: home directory, shell
-  - password: "secret"
+- Create the base entries, the users ``admin``, ``pvacms``, ``softioc`` and ``client`` with the
+  password ``secret``, a group for each user, and the groups ``users``, ``servers``,
+  ``clients`` and ``services``:
 
 .. code-block:: shell
 
@@ -638,10 +571,11 @@ then generate X.509 certificates.
     uniqueMember: uid=pvacms,ou=People,dc=epics,dc=org
     EOF
 
-- remove any existing LDAP database contents
-- load the LDAP entries using slapadd
-- fix ownership
-- clean up
+``authnldap`` looks for ``uid=<name>,ou=People,dc=epics,dc=org``, so it finds ``pvacms``,
+``softioc`` and ``client``. The ``admin`` entry is outside ``ou=People``.
+
+- Replace the database contents with these entries, give the database files to the
+  ``openldap`` user, and remove the file:
 
 .. code-block:: shell
 
@@ -650,18 +584,14 @@ then generate X.509 certificates.
     chown -R openldap:openldap /var/lib/ldap && \
     rm -f /tmp/ldap-data.ldif
 
-.. code-block:: console
+|5| Configure the System Security Services Daemon (optional)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-    Closing DB...
+``authnldap`` and PVACMS connect to the directory themselves and don't need this step. It makes
+the directory the identity provider of ``sssd`` and lets the system look up users and groups
+through it.
 
-.. _spva_qs_ldap_pvacms:
-
-|5| Configure SSSD (optional)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- sssd configuration
-
-  - LDAP set as identity provider
+- Configure ``sssd``:
 
 .. code-block:: shell
 
@@ -695,25 +625,52 @@ then generate X.509 certificates.
     debug_level = 0
     EOF
 
-- secure the SSSD configuration
+- Make the configuration readable by ``root`` only:
 
 .. code-block:: shell
 
     chmod 600 /etc/sssd/sssd.conf && \
     chown root:root /etc/sssd/sssd.conf
 
-- update /etc/nsswitch.conf to use SSSD for passwd, group, and shadow
+- Look up the ``passwd``, ``group`` and ``shadow`` databases through ``sssd`` after the local
+  files:
 
 .. code-block:: shell
 
-    sed -i 's/^passwd:.*/passwd:        files sss/' /etc/nsswitch.conf && \
-    sed -i 's/^group:.*/group:          files sss/' /etc/nsswitch.conf && \
-    sed -i 's/^shadow:.*/shadow:        files sss/' /etc/nsswitch.conf
+    sed -i 's/^passwd:.*/passwd:         files sss/' /etc/nsswitch.conf && \
+    sed -i 's/^group:.*/group:           files sss/' /etc/nsswitch.conf && \
+    sed -i 's/^shadow:.*/shadow:         files sss/' /etc/nsswitch.conf
 
-|6| Configure Supervisor to run LDAP and SSSD
+|step| PVACMS with the LDAP authenticator
+------------------------------------------
+
+.. _spva_qs_ldap_build:
+
+|1| Rebuild pvxs-cms
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- configure LDAP supervisord
+Turn on the LDAP authenticator in ``CONFIG_SITE.local`` and rebuild pvxs-cms.
+``PVXS_ENABLE_LDAP_AUTH = YES`` builds ``authnldap`` and adds the LDAP verifier to ``pvacms``.
+PVACMS needs no other setting here: it reads public keys from ``localhost`` port ``389``, its
+default, where ``slapd`` listens.
+
+.. code-block:: shell
+
+    cd ${PROJECT_HOME}
+
+    cat >> CONFIG_SITE.local <<EOF
+    EVENT2_HAS_OPENSSL = YES
+    PVXS_ENABLE_PVACMS = YES
+    PVXS_ENABLE_LDAP_AUTH = YES
+    EOF
+
+    cd pvxs-cms && \
+    make distclean && make -j$(nproc) all
+
+|2| Run the LDAP services under ``supervisord``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Run the LDAP server:
 
 .. code-block:: shell
 
@@ -726,7 +683,7 @@ then generate X.509 certificates.
     stderr_logfile=/var/log/supervisor/ldap.err.log
     EOF
 
-- configure SSSD supervisord
+- Run ``sssd``:
 
 .. code-block:: shell
 
@@ -739,35 +696,54 @@ then generate X.509 certificates.
     stderr_logfile=/var/log/supervisor/sssd.err.log
     EOF
 
-|7| Start Services
+|3| Start the services
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- start LDAP, sssd, and pvacms with LDAP Authenticator support
+Start the LDAP server, PVACMS and ``sssd``. ``supervisord`` stays in the foreground.
 
 .. code-block:: shell
 
     /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
 
+PVACMS writes its output to ``/var/log/supervisor/pvacms.out.log``. When it starts, it prints
+this banner:
+
 .. code-block:: console
 
-    2025-03-10 12:42:04,390 INFO Included extra file "/etc/supervisor/conf.d/ldap.conf" during parsing
-    2025-03-10 12:42:04,390 INFO Included extra file "/etc/supervisor/conf.d/pvacms.conf" during parsing
-    2025-03-10 12:42:04,390 INFO Included extra file "/etc/supervisor/conf.d/sssd.conf" during parsing
-    2025-03-10 12:42:04,390 INFO Set uid to user 0 succeeded
-    2025-03-10 12:42:04,391 INFO supervisord started with pid 2830
-    2025-03-10 12:42:05,403 INFO spawned: 'ldap' with pid 2831
-    2025-03-10 12:42:05,412 INFO spawned: 'pvacms' with pid 2832
-    2025-03-10 12:42:05,413 INFO spawned: 'sssd' with pid 2833
-    2025-03-10 12:42:06,717 INFO success: ldap entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
-    2025-03-10 12:42:06,717 INFO success: pvacms entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
-    2025-03-10 12:42:06,717 INFO success: sssd entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
+    +=======================================+=======================================
+    | EPICS Secure PVAccess Certificate Management Service v1.1.0
+    +---------------------------------------+---------------------------------------
+    | Certificate Database                  : /home/pvacms/.local/share/pva/1.5/certs.db
+    | Certificate Authority                 : CN = EPICS Root Certificate Authority, OU = EPICS Certificate Authority, O = certs.epics.org, C = US
+    | Issuer ID                             : a63069fa
+    | Issuer SKID                           : a63069fad41ee40ae04a54554d952755ba38997b
+    | Certificate Authority Keychain File   : /home/pvacms/.config/pva/1.5/cert_auth.p12
+    | PVACMS Keychain File                  : /home/pvacms/.config/pva/1.5/pvacms.p12
+    | PVACMS Access Control File            : /home/pvacms/.config/pva/1.5/pvacms.acf
+    +---------------------------------------+---------------------------------------
+    | PVACMS Service Running                |
+    +=======================================+=======================================
+
+- |terminal|\²
+- In a second terminal, read the ``Issuer SKID`` from the log. Each user names it in their
+  first certificate request:
+
+.. code-block:: shell
+
+    docker exec spva_ldap grep 'Issuer SKID' /var/log/supervisor/pvacms.out.log
+
+.. code-block:: console
+
+    | Issuer SKID                           : a63069fad41ee40ae04a54554d952755ba38997b
+
+Your PVACMS has its own certificate authority, so use the value it prints.
 
 .. _spva_qs_ldap_server:
 
-|step| Run SoftIOC
+|step| Run the IOC
 ------------------------------------------
 
-|1| Login as softioc in a new shell
+|1| Sign in as ``softioc``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\²
@@ -776,56 +752,23 @@ then generate X.509 certificates.
 
     docker exec -it --user softioc spva_ldap /bin/bash
 
-|2| Verify LDAP config
+|2| Get a certificate
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- read out entry for softioc from LDAP directory
+- Name the certificate authority to trust, using the ``Issuer SKID`` your PVACMS printed.
+  Without it, ``authnldap`` refuses the first request with ``No trusted issuer available``.
+  Later requests from the same keychain don't need it, because the keychain holds the
+  certificate authority.
 
 .. code-block:: shell
 
-    ldapsearch -x -LLL -b "ou=People,dc=epics,dc=org" "(uid=softioc)"
+    export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
 
-.. code-block:: console
-
-    dn: uid=softioc,ou=People,dc=epics,dc=org
-    objectClass: inetOrgPerson
-    objectClass: posixAccount
-    objectClass: shadowAccount
-    objectClass: epicsAuxiliary
-    cn: softioc
-    sn: softioc
-    uid: softioc
-    uidNumber: 1003
-    gidNumber: 1003
-    homeDirectory: /home/softioc
-    loginShell: /bin/bash
-
-.. code-block:: shell
-
-    ldapsearch -x -LLL -b "ou=People,dc=epics,dc=org" "(uid=softioc)"
-
-.. code-block:: console
-
-    dn: uid=softioc,ou=People,dc=epics,dc=org
-    objectClass: inetOrgPerson
-    objectClass: posixAccount
-    objectClass: shadowAccount
-    objectClass: epicsAuxiliary
-    cn: softioc
-    sn: softioc
-    uid: softioc
-    uidNumber: 1003
-    gidNumber: 1003
-    homeDirectory: /home/softioc
-    loginShell: /bin/bash
-
-|3| Get Certificate
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- create a softioc server certificate.  Enter "secret" when prompted for password
-
-  - creates softioc server certificate
-  - at location specified by ``EPICS_PVAS_TLS_KEYCHAIN`` or ``${XDG_CONFIG_HOME}/pva/1.5/server.p12`` by default
+- Create a server certificate. Enter ``secret`` when prompted for the password.
+  ``authnldap -u server`` signs in as ``uid=softioc,ou=People,dc=epics,dc=org``: the name is
+  your account name, and the organization comes from ``EPICS_PVAS_AUTH_ORGANIZATION``, which the
+  image sets to ``epics.org``. It writes the keychain that ``EPICS_PVAS_TLS_KEYCHAIN`` names,
+  ``${XDG_CONFIG_HOME}/pva/1.5/server.p12``:
 
 .. code-block:: shell
 
@@ -833,18 +776,25 @@ then generate X.509 certificates.
 
 .. code-block:: console
 
-    Enter password for softioc@c6e116778b71:
+    Enter password for softioc@epics.org:
     Keychain file created   : /home/softioc/.config/pva/1.5/server.p12
-    Certificate identifier  : b271f07a:13935791733272200197
+    Certificate identifier  : a63069fa:<serial>
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
-|4| Check the certificate status is VALID
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The ``Primary Root CA`` line names the certificate authority that the new keychain trusts.
 
-- check that the generated certificate is ``VALID``
-- note that the *name* is ``softioc`` - verified against LDAP
-- note that the *organization* is ``epics.org`` - picked up from LDAP
-- note that the *expiration date* is one day in the future, picked up from default LDAP Authenticator config
-- note that the *start date* is set to the date of certificate issuance
+|3| Check the directory entry
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Read the public key that ``authnldap`` stored in your entry. The ``epicsPublicKey`` attribute
+holds the public key of your new keychain:
+
+.. code-block:: shell
+
+    ldapsearch -x -LLL -b "ou=People,dc=epics,dc=org" "(uid=softioc)" epicsPublicKey
+
+|4| Check the certificate
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: shell
 
@@ -854,25 +804,33 @@ then generate X.509 certificates.
 
     Certificate Details:
     ============================================
-    Certificate ID : b271f07a:13935791733272200197
+
+    Certificate ID : a63069fa:<serial>
     Entity Subject : CN=softioc, O=epics.org
-    Issuer Subject : CN=EPICS Root Certificate Authority, C=US, O=certs.epics.org, OU=EPICS Certificate Authority
-    Valid From     : 2025-03-10 12:48:26 UTC
-    Expires On     : 2026-03-10 12:48:26 UTC
+    Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+    Valid From     : 2026-08-01 10:31:21 UTC
+    Expires On     : 2027-02-01 10:31:21 UTC
     --------------------------------------------
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
     Certificate Status:
     ============================================
-    Certificate ID: b271f07a:13935791733272200197
+    Certificate ID: a63069fa:<serial>
     Status        : VALID
-    Status Issued : 2025-03-10 12:49:37 UTC
-    Status Expires: 2025-03-10 13:19:37 UTC
+    Status Issued : 2026-08-01 10:32:05 UTC
+    Status Expires: 2026-08-01 11:02:05 UTC
     --------------------------------------------
 
-|5| Run Secure PVAccess Service
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+- The status is ``VALID`` without approval, because PVACMS verified the request with the public
+  key in your directory entry.
+- The common name ``softioc`` is your account name, and the organization ``epics.org`` comes from
+  ``EPICS_PVAS_AUTH_ORGANIZATION``.
+- ``Valid From`` is the time you ran ``authnldap``.
+- ``Expires On`` is six months later, the default validity PVACMS gives server certificates.
+  Ask for another duration with ``-t``, or change the PVACMS default (see :ref:`pvacms`).
 
-- start the service
+|5| Run the IOC
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: shell
 
@@ -884,26 +842,16 @@ then generate X.509 certificates.
         -G ${PROJECT_HOME}/pvxs/test/image.json \
         -a ${PROJECT_HOME}/pvxs/test/testioc.tls.acf
 
-.. code-block:: console
-
-    INFO: PVXS QSRV2 is loaded, permitted, and ENABLED.
-    2025-03-10T12:51:26.189013708 WARN pvxs.tcp.init Server unable to bind TCP port 5075, falling back to [::]:38601
-    2025-03-10T12:51:26.189087208 WARN pvxs.tcp.init Server unable to bind TLS port 5076, falling back to [::]:37623
-    Starting iocInit
-    ############################################################################
-    ## EPICS R7.0.8.2-DEV
-    ## Rev. R7.0.8.1-123-g48607a42586b1a316cd6
-    ## Rev. Date Git: 2024-11-29 17:08:28 +0000
-    ############################################################################
-    iocRun: All initialization complete
-    epics>
+The IOC starts and shows the ``epics>`` prompt. PVACMS already listens on ports 5075 and 5076
+in this container, so the IOC warns ``Server unable to bind TCP port 5075`` and
+``Server unable to bind TLS port 5076`` and listens on other ports.
 
 .. _spva_qs_ldap_client:
 
-|step| SPVA Client
+|step| Secure PVAccess client
 ------------------------------------------
 
-|1| Login as client in a new shell
+|1| Sign in as ``client``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\³
@@ -912,68 +860,28 @@ then generate X.509 certificates.
 
     docker exec -it --user client spva_ldap /bin/bash
 
-|2| Verify LDAP config
+|2| Get a certificate
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- read out entry for client from LDAP directory
+Name the certificate authority to trust and create a client certificate. Enter ``secret`` when
+prompted for the password. ``authnldap`` signs in as ``uid=client,ou=People,dc=epics,dc=org``,
+with the organization from ``EPICS_PVA_AUTH_ORGANIZATION``, and writes the keychain that
+``EPICS_PVA_TLS_KEYCHAIN`` names, ``${XDG_CONFIG_HOME}/pva/1.5/client.p12``:
 
 .. code-block:: shell
 
-    ldapsearch -x -LLL -b "ou=People,dc=epics,dc=org" "(uid=client)"
-
-.. code-block:: console
-
-    dn: uid=client,ou=People,dc=epics,dc=org
-    objectClass: inetOrgPerson
-    objectClass: posixAccount
-    objectClass: shadowAccount
-    objectClass: epicsAuxiliary
-    cn: client
-    sn: client
-    uid: client
-    uidNumber: 1004
-    gidNumber: 1004
-    homeDirectory: /home/client
-    loginShell: /bin/bash
-
-.. code-block:: shell
-
-    ldapsearch -x -LLL -b "ou=People,dc=epics,dc=org" "(uid=client)"
-
-.. code-block:: console
-
-    dn: cn=client,ou=Groups,dc=epics,dc=org
-    objectClass: posixGroup
-    cn: client
-    gidNumber: 1004
-    memberUid: client
-
-|3| Get Certificate
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- create a client certificate.  Enter "secret" when prompted for a password
-
-  - creates a client certificate
-  - at location specified by ``EPICS_PVA_TLS_KEYCHAIN`` or ``${XDG_CONFIG_HOME}/pva/1.5/client.p12`` by default
-
-.. code-block:: shell
-
+    export EPICS_PVA_AUTH_ISSUER=a63069fad41ee40ae04a54554d952755ba38997b
     authnldap
 
 .. code-block:: console
 
     Enter password for client@epics.org:
     Keychain file created   : /home/client/.config/pva/1.5/client.p12
-    Certificate identifier  : b271f07a:4841285184560088877
+    Certificate identifier  : a63069fa:<serial>
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
-|4| Check the certificate status is VALID
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- check that the generated certificate is ``VALID``
-- note that the *name* is ``client`` - verified against LDAP
-- note that the *organization* is ``epics.org`` - picked up from LDAP
-- note that the *expiration date* is one day in the future, picked up from default LDAP Authenticator config
-- note that the *start date* is set to the date of certificate issuance
+|3| Check the certificate
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: shell
 
@@ -983,22 +891,28 @@ then generate X.509 certificates.
 
     Certificate Details:
     ============================================
-    Certificate ID : b271f07a:1204731550645534180
-    Entity Subject : CN=client, O=EPICS.ORG
-    Issuer Subject : CN=EPICS Root Certificate Authority, C=US, O=certs.epics.org, OU=EPICS Certificate Authority
-    Valid From     : 2025-03-10 03:32:57 UTC
-    Expires On     : 2025-03-11 03:30:32 UTC
+
+    Certificate ID : a63069fa:<serial>
+    Entity Subject : CN=client, O=epics.org
+    Issuer Subject : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+    Valid From     : 2026-08-01 10:35:48 UTC
+    Expires On     : 2027-02-01 10:35:48 UTC
     --------------------------------------------
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
     Certificate Status:
     ============================================
-    Certificate ID: b271f07a:1204731550645534180
+    Certificate ID: a63069fa:<serial>
     Status        : VALID
-    Status Issued : 2025-03-10 03:33:58 UTC
-    Status Expires: 2025-03-10 04:03:58 UTC
+    Status Issued : 2026-08-01 10:36:30 UTC
+    Status Expires: 2026-08-01 11:06:30 UTC
     --------------------------------------------
 
-|5| Test TLS client operations
+As for the server certificate, the common name ``client`` is your account name, the organization
+``epics.org`` comes from ``EPICS_PVA_AUTH_ORGANIZATION``, and ``Expires On`` is six months after
+``Valid From`` by default.
+
+|4| Test TLS client operations
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: shell
@@ -1010,7 +924,7 @@ then generate X.509 certificates.
     test:structExample
     ...
 
-- show that TLS is being used
+- Show that the connection uses TLS:
 
 .. code-block:: shell
 
@@ -1021,15 +935,16 @@ then generate X.509 certificates.
     Effective config
     EPICS_PVA_AUTO_ADDR_LIST=YES
     EPICS_PVA_BROADCAST_PORT=5076
-    EPICS_PVA_CONN_TMO=30
+    EPICS_PVA_CERT_PV_PREFIX=CERT
+    EPICS_PVA_CONN_TMO=30.000000
     EPICS_PVA_SERVER_PORT=5075
     EPICS_PVA_TLS_KEYCHAIN=/home/client/.config/pva/1.5/client.p12
     EPICS_PVA_TLS_OPTIONS=on_expiration=fallback-to-tcp
     EPICS_PVA_TLS_PORT=5076
-    XDG_CONFIG_HOME=/home/client/.config/pva/1.5
-    XDG_DATA_HOME=/home/client/.local/share/pva/1.5
-    # TLS x509:b271f07a:13935791733272200197:EPICS Root Certificate Authority/softioc@172.17.0.2:37623
-    test:enumExample from 172.17.0.2:37623
+    XDG_CONFIG_HOME=/home/client/.config
+    XDG_DATA_HOME=/home/client/.local/share
+    # TLS x509:a63069fa:<serial>:EPICS Root Certificate Authority/softioc@<address>:<port>
+    test:enumExample from <address>:<port>
     struct "epics:nt/NTEnum:1.0" {
         struct "enum_t" {
             int32_t index
@@ -1052,9 +967,7 @@ then generate X.509 certificates.
 
 .. note::
 
-  - ``TLS x509:b271f07a:13935791733272200197:EPICS Root Certificate Authority/softioc @ 172.17.0.2`` indicates that:
-
-    - The connection is ``TLS``,
-    - The Server end of the channel has been authenticated by the Root Certificate Authority ``EPICS Root Certificate Authority``
-    - The Server end of the channel's name has been authenticated as ``softioc`` and is connecting from host ``172.17.0.2``
-
+  The line that starts with ``# TLS`` shows that the connection uses TLS, that the server
+  proved its identity with its X.509 certificate ``a63069fa:<serial>``, that the certificate
+  authority ``EPICS Root Certificate Authority`` vouches for that certificate, and that the
+  server's common name is ``softioc``.

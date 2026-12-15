@@ -3,18 +3,19 @@
 |guide| Quick Start Std
 ========================================
 
-This section contains a Quick Start |guide| for the Secure PVAccess *Standard Authenticator*.
+This section contains a quick start |guide| for the Secure PVAccess *Standard Authenticator*.
 
-    Standard Authenticator is the default form of authentication supported by Secure PVAccess.
-    It takes the ``username``, ``organization``, ``organizational unit``, and ``country`` and uses them,
-    without verification, to create X.509 certificates.  These certificates are generated in the ``PENDING_APPROVAL`` state, so
-    an SPVA network Administrator needs to ``APPROVE`` them before they will work.
+    The Standard Authenticator is the default way to get a certificate. It takes a name, an
+    organization, organizational units, and a country, from the command line, from the environment,
+    or from the signed-in user and the host name, and puts them in a certificate request without
+    checking them. By default, PVACMS creates these certificates in the ``PENDING_APPROVAL`` state,
+    so an administrator must approve each one before you can use it.
 
-Our starting point for this Quick Start Guide is the end of the :ref:`quick_start` so if you haven't gone through it yet
-do that now then come back here.  The main difference here is that we'll create users for the different
-roles we'll be testing.
+Read the :ref:`quick_start` first. This guide starts from the ``ghcr.io/slac-epics/pvxs-cms:latest``
+image, which holds the build that the :ref:`quick_start` describes, and adds a user for each role.
+The steps follow the ``example/docker/spva_std`` directory of pvxs-cms.
 
-Other Quick Start Guides:
+Other quick start guides:
 
 - :ref:`quick_start`
 - :ref:`quick_start_krb`
@@ -23,115 +24,135 @@ Other Quick Start Guides:
 |learn| You will learn
 *********************************
 
-- :ref:`Configuring a Secure PVAccess network administrator<spva_qs_std_admin>`
-- Configuration of EPICS agents: :ref:`Client<spva_qs_std_client>` and :ref:`Server<spva_qs_std_server>`
-- :ref:`Creating Certificates using the Standard Authenticator<spva_qs_std_create_cert>`
+- :ref:`Setting up a Secure PVAccess network administrator <spva_qs_std_admin>`
+- Configuring EPICS agents: a :ref:`client <spva_qs_std_client>` and a :ref:`server <spva_qs_std_server>`
+- :ref:`Creating certificates with the Standard Authenticator <spva_qs_std_create_cert>`
 
 |pre-packaged|\Prepackaged
 ************************************
 
-If you want a prepackaged environment, try the following.  You will need four terminal sessions.
-
+The ``ghcr.io/slac-epics/spva_std:latest`` image runs PVACMS as the ``pvacms`` user, and has three
+more users, each set up for its role: ``admin`` holds the administrator's keychain, ``softioc``
+runs an IOC, and ``client`` runs PVAccess clients. To try it, open four terminals.
 
 |1| Load image
 -------------------------------------
+
 - |terminal|\¹
-- start new container with Prepackaged Secure PVAccess and 4 Users
+- Start a container from the prepackaged image:
 
 .. code-block:: shell
 
     docker run -it --name spva_std ghcr.io/slac-epics/spva_std:latest
 
-.. code-block:: console
-
-    2025-03-04 20:41:23,799 INFO Included extra file "/etc/supervisor/conf.d/pvacms.conf" during parsing
-    2025-03-04 20:41:23,802 INFO supervisord started with pid 1
-    2025-03-04 20:41:24,820 INFO spawned: 'pvacms' with pid 7
-    2025-03-04 20:41:25,957 INFO success: pvacms entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)
+``supervisord`` starts PVACMS (``pvacms``) as the ``pvacms`` user, and writes the PVACMS output to
+``/var/log/supervisor/pvacms.out.log``.
 
 |2| Administrator
 -------------------------------------
+
 - |terminal|\²
-- log in as pre-configured Admin User, certificate is already configured
+- Read the ``Issuer SKID`` that PVACMS printed when it started. Each user names it in their first
+  certificate request:
+
+.. code-block:: shell
+
+    docker exec spva_std grep 'Issuer SKID' /var/log/supervisor/pvacms.out.log
+
+.. code-block:: console
+
+    | Issuer SKID                           : 658993891dbcede9968889aef6f9be530ff09b6b
+
+Your PVACMS has its own certificate authority, so use the value it prints.
+
+- Sign in as the ``admin`` user, whose keychain holds the administrator's certificate:
 
 .. code-block:: shell
 
     docker exec -it --user admin spva_std /bin/bash
 
-.. code-block:: console
-
-    To run a command as administrator (user "root"), use "sudo <command>".
-    See "man sudo_root" for details.
-
 |3| Service
 -------------------------------------
+
 - |terminal|\³
-- log in as softioc service account
+- Sign in as the ``softioc`` service account:
 
 .. code-block:: shell
 
     docker exec -it --user softioc spva_std /bin/bash
 
-- create a server certificate using the Standard Authenticator
+- Name the certificate authority to trust, using the ``Issuer SKID`` your PVACMS printed, and
+  request a server certificate:
 
 .. code-block:: shell
 
+    export EPICS_PVA_AUTH_ISSUER=658993891dbcede9968889aef6f9be530ff09b6b
     authnstd -u server
 
 .. code-block:: console
 
+    email this Certificate Request ID: KNWY-HN7G-D4W4-X630, to your SPVA administrator for approval
     Keychain file created   : /home/softioc/.config/pva/1.5/server.p12
-    Certificate identifier  : 47530d89:15756710596521133410
+    Certificate identifier  : 65899389:10263901766472048224
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+
+The ``Primary Root CA`` line names the certificate authority that the new keychain trusts.
 
 |4| Client
 -------------------------------------
+
 - |terminal|\⁴
-- log in as a Secure PVAccess client
+- Sign in as a Secure PVAccess client:
 
 .. code-block:: shell
 
     docker exec -it --user client spva_std /bin/bash
 
-- create a client certificate using the Standard Authenticator
+- Name the same certificate authority and request a client certificate:
 
 .. code-block:: shell
 
+    export EPICS_PVA_AUTH_ISSUER=658993891dbcede9968889aef6f9be530ff09b6b
     authnstd
 
 .. code-block:: console
 
+    email this Certificate Request ID: BKGG-DWGE-JTCM-HSY0, to your SPVA administrator for approval
     Keychain file created   : /home/client/.config/pva/1.5/client.p12
-    Certificate identifier  : 47530d89:7450074183745406049
+    Certificate identifier  : 65899389:5720795705479675230
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
 
-|5| Approve Certs
+|5| Approve the certificates
 -------------------------------------
+
 - |terminal|\²
-- approve the server certificate
+- Approve the server certificate:
 
 .. code-block:: shell
 
-    pvxcert --approve 47530d89:15756710596521133410
+    pvxcert --approve 65899389:10263901766472048224
 
 .. code-block:: console
 
-    Approve ==> CERT:STATUS:47530d89:15756710596521133410 ==> Completed Successfully
+    Approve ==> CERT:STATUS:65899389:10263901766472048224 ==> Completed Successfully
 
-- approve the client certificate
+- Approve the client certificate:
 
 .. code-block:: shell
 
-    pvxcert --approve 47530d89:7450074183745406049
+    pvxcert --approve 65899389:5720795705479675230
 
 .. code-block:: console
 
-    Approve ==> CERT:STATUS:47530d89:7450074183745406049 ==> Completed Successfully
+    Approve ==> CERT:STATUS:65899389:5720795705479675230 ==> Completed Successfully
 
 
-|6| Start SoftIOC
+|6| Start the IOC
 -------------------------------------
+
 - |terminal|\³
-- start SoftIOC
+- Start the IOC:
 
 .. code-block:: shell
 
@@ -143,24 +164,15 @@ If you want a prepackaged environment, try the following.  You will need four te
         -G ${PROJECT_HOME}/pvxs/test/image.json \
         -a ${PROJECT_HOME}/pvxs/test/testioc.tls.acf
 
-.. code-block:: console
+The IOC starts and shows the ``epics>`` prompt. PVACMS already listens on ports 5075 and 5076 in
+this container, so the IOC warns ``Server unable to bind TCP port 5075`` and
+``Server unable to bind TLS port 5076`` and listens on other ports.
 
-    INFO: PVXS QSRV2 is loaded, permitted, and ENABLED.
-    2025-03-04T20:51:56.413890180 WARN pvxs.tcp.init Server unable to bind TCP port 5075, falling back to [::]:41807
-    2025-03-04T20:51:56.413970847 WARN pvxs.tcp.init Server unable to bind TLS port 5076, falling back to [::]:33809
-    Starting iocInit
-    ############################################################################
-    ## EPICS R7.0.8.2-DEV
-    ## Rev. R7.0.8.1-123-g48607a42586b1a316cd6
-    ## Rev. Date Git: 2024-11-29 17:08:28 +0000
-    ############################################################################
-    iocRun: All initialization complete
-    epics>
-
-|7| Get PV value
+|7| Get a PV value
 -------------------------------------
+
 - |terminal|\⁴
-- get a PV ``test:enumExample`` value from the SoftIOC
+- Get information about the PV ``test:enumExample`` from the IOC:
 
 .. code-block:: shell
 
@@ -171,169 +183,109 @@ If you want a prepackaged environment, try the following.  You will need four te
     Effective config
     EPICS_PVA_AUTO_ADDR_LIST=YES
     EPICS_PVA_BROADCAST_PORT=5076
-    EPICS_PVA_CONN_TMO=30
+    EPICS_PVA_CERT_PV_PREFIX=CERT
+    EPICS_PVA_CONN_TMO=30.000000
     EPICS_PVA_SERVER_PORT=5075
     EPICS_PVA_TLS_KEYCHAIN=/home/client/.config/pva/1.5/client.p12
     EPICS_PVA_TLS_OPTIONS=on_expiration=fallback-to-tcp
     EPICS_PVA_TLS_PORT=5076
-    XDG_CONFIG_HOME=/home/client/.config/pva/1.5
-    XDG_DATA_HOME=/home/client/.local/share/pva/1.5
-    # TLS x509:47530d89:7450074183745406049:EPICS Root Certificate Authority/softioc@172.17.0.2:33809
-    test:enumExample from 172.17.0.2:33809
+    XDG_CONFIG_HOME=/home/client/.config
+    XDG_DATA_HOME=/home/client/.local/share
+    # TLS x509:65899389:10263901766472048224:EPICS Root Certificate Authority/softioc@<address>:<port>
+    test:enumExample from <address>:<port>
     struct "epics:nt/NTEnum:1.0" {
-       struct "enum_t" {
-           int32_t index
-           string[] choices
-       } value
-       struct "alarm_t" {
-           int32_t severity
-           int32_t status
-           string message
-       } alarm
-       struct "time_t" {
-           int64_t secondsPastEpoch
-           int32_t nanoseconds
-           int32_t userTag
-       } timeStamp
-       struct {
-           string description
-       } display
+        struct "enum_t" {
+            int32_t index
+            string[] choices
+        } value
+        struct "alarm_t" {
+            int32_t severity
+            int32_t status
+            string message
+        } alarm
+        struct "time_t" {
+            int64_t secondsPastEpoch
+            int32_t nanoseconds
+            int32_t userTag
+        } timeStamp
+        struct {
+            string description
+        } display
     }
 
-- verify that connection is TLS
+The line that starts with ``# TLS`` shows that:
 
-  - ``TLS x509:47530d89:7450074183745406049:EPICS Root Certificate Authority/softioc @ 172.17.0.2`` indicates that:
+- the connection uses TLS,
+- the server proved its identity with the X.509 certificate ``65899389:10263901766472048224``,
+  the one that ``authnstd -u server`` created,
+- the certificate authority ``EPICS Root Certificate Authority`` vouches for that certificate, and
+- the common name of the server's certificate is ``softioc``, and the server listens at
+  ``<address>:<port>``.
 
-    - The connection is ``TLS``,
-    - The Server end of the channel has been authenticated by the Root Certificate Authority ``EPICS Root Certificate Authority``
-    - The Server end of the channel's name has been authenticated as ``softioc`` and is connecting from host ``172.17.0.2``
-
-|step-by-step| Step-By-Step
+|step-by-step| Step-by-step
 ********************************
 
-|step| Docker Image
+|step| Docker image
 ------------------------------------------
 
-|1| Use a Prepackaged pvxs image compiled with TLS enabled
+|1| Start a container
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\¹
-- open a terminal and load pre-built image
+- Start a container from the image that holds epics-base, PVXS, and PVACMS. This shell runs as
+  ``root``; use it for the setup steps:
 
 .. code-block:: shell
 
-    docker run -it --name spva_std ghcr.io/slac-epics/pvxs:latest
+    docker run -it --name spva_std ghcr.io/slac-epics/pvxs-cms:latest
 
 
-|step| EPICS Agents
+|step| EPICS agents
 -------------------------------------
 
-This section shows you what basic configuration you'll need for each type of EPICS agent.
-Look at the environment variable settings and the file locations referenced by
-this configuration to understand how to configure EPICS agents in
-your environment.
+This section creates a user for each role, with the environment that each one needs. The
+environment variables and file locations show how to configure EPICS agents on your own network.
 
 
-|1| Set up environment
+|1| Add users
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Add a user for each role:
 
 .. code-block:: shell
 
+    for user in pvacms admin softioc client; do
+        useradd -m -s /bin/bash ${user}
+    done
+
+|2| Set up the environment
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Give every user the PVXS and PVACMS programs:
+
+.. code-block:: shell
+
+    for user in pvacms admin softioc client; do
+    cat >> /home/${user}/.bashrc <<'EOF'
     export XDG_DATA_HOME=${XDG_DATA_HOME-~/.local/share}
     export XDG_CONFIG_HOME=${XDG_CONFIG_HOME-~/.config}
-    export PVXS_HOST_ARCH=$(${PROJECT_HOME}/epics-base/startup/EpicsHostArch)
-    export PATH="${PROJECT_HOME}/pvxs/bin/${PVXS_HOST_ARCH}:$PATH"
-
+    export PROJECT_HOME=/opt/epics
+    export EPICS_HOST_ARCH=$(${PROJECT_HOME}/epics-base/startup/EpicsHostArch)
+    export PATH="${PROJECT_HOME}/pvxs-cms/bin/${EPICS_HOST_ARCH}:${PROJECT_HOME}/pvxs/bin/${EPICS_HOST_ARCH}:$PATH"
+    cd ~
+    EOF
+    done
 
 .. _spva_qs_std_admin:
 
-|2| Add PVACMS
+|3| Add PVACMS and an administrator
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- add user and when prompted use "PVACMS" as Full Name
-
-.. code-block:: shell
-
-    adduser pvacms
-
-.. code-block:: console
-
-    info: Adding user `pvacms' ...
-    info: Selecting UID/GID from range 1000 to 59999 ...
-    info: Adding new group `pvacms' (1001) ...
-    info: Adding new user `pvacms' (1001) with group `pvacms (1001)' ...
-    info: Creating home directory `/home/pvacms' ...
-    info: Copying files from `/etc/skel' ...
-    New password:
-    Retype new password:
-    passwd: password updated successfully
-    Changing the user information for pvacms
-    Enter the new value, or press ENTER for the default
-    	Full Name []: PVACMS
-    	Room Number []:
-    	Work Phone []:
-    	Home Phone []:
-    	Other []:
-    Is the information correct? [Y/n]
-    info: Adding new user `pvacms' to supplemental / extra groups `users' ...
-    info: Adding user `pvacms' to group `users' ...
-
-- set up environment for pvacms
+- As the ``pvacms`` user, create the certificate authority and the administrator's keychain:
 
 .. code-block:: shell
 
     su - pvacms
-
-.. code-block:: shell
-
-    cat >> ~/.bashrc <<EOF
-    export XDG_DATA_HOME=\${XDG_DATA_HOME-~/.local/share}
-    export XDG_CONFIG_HOME=\${XDG_CONFIG_HOME-~/.config}
-    export PROJECT_HOME=/opt/epics
-    export PATH="\$(echo \${PROJECT_HOME}/pvxs/bin/*):$PATH"
-    cd ~
-    EOF
-
-    exit
-
-.. code-block:: console
-
-    logout
-
-log back in as pvacms with environment set by ``.bashrc``
-
-.. code-block:: shell
-
-    su - pvacms
-
-- create admin certificate:
-
-  - create PVACMS certificate database
-
-    - creates database if does not exist
-    - at location pointed to by ``EPICS_PVACMS_DB`` or ``${XDG_DATA_HOME}/pva/1.5/certs.db`` by default
-
-  - creates root Certificate Authority certificate if does not exist
-
-    - creates root Certificate Authority certificate if does not exist,
-    - at location specified by ``EPICS_CERT_AUTH_TLS_KEYCHAIN`` or ``${XDG_CONFIG_HOME}/pva/1.5/cert_auth.p12`` by default
-    - with ``CN`` specified by ``EPICS_CERT_AUTH_NAME``
-    - with  ``O`` specified by ``EPICS_CERT_AUTH_ORGANIZATION``
-    - with ``OU`` specified by ``EPICS_CERT_AUTH_ORGANIZATIONAL_UNIT``
-    - with  ``C`` specified by ``EPICS_CERT_AUTH_COUNTRY``
-
-  - create the default ACF file that controls permissions for the PVACMS service
-
-    - creates default ACF (or yaml) file
-    - at location pointed to by ``EPICS_PVACMS_ACF`` or ``${XDG_CONFIG_HOME}/pva/1.5/pvacms.acf`` by default
-
-  - create the default admin client certificate that can be used to access PVACMS admin functions like ``REVOKE`` and ``APPROVE``
-
-    - creates default admin client certificate
-    - at location specified by ``EPICS_ADMIN_TLS_KEYCHAIN`` or ``${XDG_CONFIG_HOME}/pva/1.5/admin.p12`` by default
-
-.. code-block:: shell
-
     pvacms --admin-keychain-new admin
 
 .. code-block:: console
@@ -341,197 +293,77 @@ log back in as pvacms with environment set by ``.bashrc``
     Certificate DB created  : /home/pvacms/.local/share/pva/1.5/certs.db
     Keychain file created   : /home/pvacms/.config/pva/1.5/cert_auth.p12
     Created Default ACF file: /home/pvacms/.config/pva/1.5/pvacms.acf
+    Trust anchor file       : /home/pvacms/.config/pva/1.5/trust_anchor.p12
     Keychain file created   : /home/pvacms/.config/pva/1.5/admin.p12
+    2026-12-14T18:02:11.466807000 WARN cms.certs.cms Admin user "admin" is an administrator of this PVACMS.  If the access security file was changed, restart the PVACMS for it to take effect
+
+The command creates the following, then exits:
+
+- the certificate database, at ``EPICS_PVACMS_DB`` or ``${XDG_DATA_HOME}/pva/1.5/certs.db`` by
+  default
+- the certificate authority, at ``EPICS_CERT_AUTH_TLS_KEYCHAIN`` or
+  ``${XDG_CONFIG_HOME}/pva/1.5/cert_auth.p12`` by default. ``EPICS_CERT_AUTH_NAME`` (the CN),
+  ``EPICS_CERT_AUTH_ORGANIZATION``, ``EPICS_CERT_AUTH_ORGANIZATIONAL_UNIT``, and
+  ``EPICS_CERT_AUTH_COUNTRY`` set its subject.
+- the access control file for PVACMS, at ``EPICS_PVACMS_ACF`` or
+  ``${XDG_CONFIG_HOME}/pva/1.5/pvacms.acf`` by default. It makes ``admin`` an administrator, who
+  can approve, deny, and revoke certificates.
+- the trust anchor file ``trust_anchor.p12``, beside the certificate authority's keychain. It holds
+  the root certificate alone, for you to hand out.
+- the administrator's keychain, at ``EPICS_ADMIN_TLS_KEYCHAIN`` or
+  ``${XDG_CONFIG_HOME}/pva/1.5/admin.p12`` by default
+
+- Return to the ``root`` shell:
 
 .. code-block:: shell
 
     exit
 
-.. code-block:: console
-
-    logout
-
-|3| Add an Administrator
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-- add user and when prompted use "ADMIN User" as Full Name
+- Give the administrator's keychain to the ``admin`` user, as the client keychain in its default
+  location:
 
 .. code-block:: shell
 
-    adduser admin
-
-.. code-block:: console
-
-    info: Adding user `admin' ...
-    info: Selecting UID/GID from range 1000 to 59999 ...
-    info: Adding new group `admin' (1002) ...
-    info: Adding new user `admin' (1002) with group `admin (1002)' ...
-    info: Creating home directory `/home/admin' ...
-    info: Copying files from `/etc/skel' ...
-    New password:
-    Retype new password:
-    passwd: password updated successfully
-    Changing the user information for admin
-    Enter the new value, or press ENTER for the default
-    	Full Name []: ADMIN User
-    	Room Number []:
-    	Work Phone []:
-    	Home Phone []:
-    	Other []:
-    Is the information correct? [Y/n]
-    info: Adding new user `admin' to supplemental / extra groups `users' ...
-    info: Adding user `admin' to group `users' ...
-
-- set up environment for administrator
-
-.. code-block:: shell
-
-    su - admin
-
-.. code-block:: shell
-
-    cat >> ~/.bashrc <<EOF
-    export XDG_DATA_HOME=\${XDG_DATA_HOME-~/.local/share}
-    export XDG_CONFIG_HOME=\${XDG_CONFIG_HOME-~/.config}
-    export PROJECT_HOME=/opt/epics
-    export PATH="\$(echo \${PROJECT_HOME}/pvxs/bin/*):$PATH"
-    cd ~
-    EOF
-
-    exit
-
-.. code-block:: console
-
-    logout
-
-- copy admin certificate from pvacms
-
-.. code-block:: shell
-
-    mkdir -p ~admin/.config/pva/1.5
-    cp -pr ~pvacms/.config/pva/1.5/admin.p12 ~admin/.config/pva/1.5/client.p12
-    chown admin ~admin/.config/pva/1.5/client.p12
-    chmod 400 ~admin/.config/pva/1.5/client.p12
+    mkdir -p /home/admin/.config/pva/1.5
+    mv /home/pvacms/.config/pva/1.5/admin.p12 /home/admin/.config/pva/1.5/client.p12
+    chown -R admin:admin /home/admin/.config
+    chmod 400 /home/admin/.config/pva/1.5/client.p12
 
 .. _spva_qs_std_server:
 
-|4| Add a Secure PVAccess Server - SoftIOC
+|4| Configure the server user
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- add user and when prompted use "SOFTIOC Server" as Full Name
+- Set where the ``softioc`` user keeps its server keychain. PVAccess servers read
+  ``EPICS_PVAS_TLS_KEYCHAIN``:
 
 .. code-block:: shell
 
-    adduser softioc
-
-.. code-block:: console
-
-    info: Adding user `softioc' ...
-    info: Selecting UID/GID from range 1000 to 59999 ...
-    info: Adding new group `softioc' (1003) ...
-    info: Adding new user `softioc' (1003) with group `softioc (1003)' ...
-    info: Creating home directory `/home/softioc' ...
-    info: Copying files from `/etc/skel' ...
-    New password:
-    Retype new password:
-    passwd: password updated successfully
-    Changing the user information for softioc
-    Enter the new value, or press ENTER for the default
-    	Full Name []: SOFTIOC Server
-    	Room Number []:
-    	Work Phone []:
-    	Home Phone []:
-    	Other []:
-    Is the information correct? [Y/n]
-    info: Adding new user `softioc' to supplemental / extra groups `users' ...
-    info: Adding user `softioc' to group `users' ...
-
-- set up environment for softioc server
-
-.. code-block:: shell
-
-    su - softioc
-
-.. code-block:: shell
-
-    cat >> ~/.bashrc <<EOF
-    export XDG_DATA_HOME=\${XDG_DATA_HOME-~/.local/share}
-    export XDG_CONFIG_HOME=\${XDG_CONFIG_HOME-~/.config}
-    export PROJECT_HOME=/opt/epics
-    export PATH="\$(echo \${PROJECT_HOME}/pvxs/bin/*):$PATH"
-    cd ~
-    EOF
-
-    exit
-
-.. code-block:: console
-
-    logout
+    echo 'export EPICS_PVAS_TLS_KEYCHAIN=${XDG_CONFIG_HOME}/pva/1.5/server.p12' >> /home/softioc/.bashrc
 
 .. _spva_qs_std_client:
 
-|5| Add a Secure PVAccess Client
+|5| Configure the client user
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- add user and when prompted use "SPVA client" as Full Name
+- Set where the ``client`` user keeps its client keychain. PVAccess clients read
+  ``EPICS_PVA_TLS_KEYCHAIN``:
 
 .. code-block:: shell
 
-    adduser client
+    echo 'export EPICS_PVA_TLS_KEYCHAIN=${XDG_CONFIG_HOME}/pva/1.5/client.p12' >> /home/client/.bashrc
 
-.. code-block:: console
-
-    info: Adding user `client' ...
-    info: Selecting UID/GID from range 1000 to 59999 ...
-    info: Adding new group `client' (1004) ...
-    info: Adding new user `client' (1004) with group `client (1004)' ...
-    info: Creating home directory `/home/client' ...
-    info: Copying files from `/etc/skel' ...
-    New password:
-    Retype new password:
-    passwd: password updated successfully
-    Changing the user information for client
-    Enter the new value, or press ENTER for the default
-    	Full Name []: SPVA client
-    	Room Number []:
-    	Work Phone []:
-    	Home Phone []:
-    	Other []:
-    Is the information correct? [Y/n]
-    info: Adding new user `client' to supplemental / extra groups `users' ...
-    info: Adding user `client' to group `users' ...
-
-- set up environment for client
-
-.. code-block:: shell
-
-    su - client
-
-.. code-block:: shell
-
-    cat >> ~/.bashrc <<EOF
-    export XDG_DATA_HOME=\${XDG_DATA_HOME-~/.local/share}
-    export XDG_CONFIG_HOME=\${XDG_CONFIG_HOME-~/.config}
-    export PROJECT_HOME=/opt/epics
-    export PATH="\$(echo \${PROJECT_HOME}/pvxs/bin/*):$PATH"
-    cd ~
-    EOF
-
-    exit
-
-.. code-block:: console
-
-    logout
+Both paths are the defaults. The ``spva_std`` image sets them the same way.
 
 
 |step| Run PVACMS
 ------------------
 
-|1| Login as pvacms in a new shell
+|1| Sign in as ``pvacms``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\²
-- in a different terminal log in as the pvacms user in the same container:
+- In a second terminal, sign in as the ``pvacms`` user in the same container:
 
 .. code-block:: shell
 
@@ -540,14 +372,8 @@ log back in as pvacms with environment set by ``.bashrc``
 |2| Run PVACMS
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- run pvacms:
-
-  - create the pvacms server certificate
-
-    - creates pvacms server certificate
-    - at location specified by ``EPICS_PVACMS_TLS_KEYCHAIN`` or ``${XDG_CONFIG_HOME}/pva/1.5/pvacms.p12`` by default
-
-  - start pvacms with verbose logging off
+- Start PVACMS. It creates its own certificate, at ``EPICS_PVACMS_TLS_KEYCHAIN`` or
+  ``${XDG_CONFIG_HOME}/pva/1.5/pvacms.p12`` by default:
 
 .. code-block:: shell
 
@@ -556,22 +382,36 @@ log back in as pvacms with environment set by ``.bashrc``
 .. code-block:: console
 
     Keychain file created   : /home/pvacms/.config/pva/1.5/pvacms.p12
-    PVACMS [46093d7c] Service Running
+    +=======================================+=======================================
+    | EPICS Secure PVAccess Certificate Management Service v1.1.0
+    +---------------------------------------+---------------------------------------
+    | Certificate Database                  : /home/pvacms/.local/share/pva/1.5/certs.db
+    | Certificate Authority                 : CN = EPICS Root Certificate Authority, OU = EPICS Certificate Authority, O = certs.epics.org, C = US
+    | Issuer ID                             : 65899389
+    | Issuer SKID                           : 658993891dbcede9968889aef6f9be530ff09b6b
+    | Certificate Authority Keychain File   : /home/pvacms/.config/pva/1.5/cert_auth.p12
+    | PVACMS Keychain File                  : /home/pvacms/.config/pva/1.5/pvacms.p12
+    | PVACMS Access Control File            : /home/pvacms/.config/pva/1.5/pvacms.acf
+    +---------------------------------------+---------------------------------------
+    | PVACMS Service Running                |
+    +=======================================+=======================================
 
 .. note::
 
-    ``46093d7c`` is the issuer ID which is comprised of the first 8 characters
-    of the hex Subject Key Identifier of the certificate authority certificate.  You will see this
-    preceding all certificate identifiers from this PVACMS
+    The ``Issuer ID``, ``65899389``, is the first eight hexadecimal digits of the ``Issuer SKID``,
+    the subject key identifier of the certificate authority's certificate. Every certificate
+    identifier from this PVACMS starts with it. The ``softioc`` and ``client`` users name the whole
+    ``Issuer SKID`` in their first certificate requests. Your PVACMS has its own certificate
+    authority, so use the value it prints.
 
-Leave this PVACMS service running while running SoftIOC and SPVA client below.
+Leave PVACMS running while you run the IOC and the client.
 
 .. _spva_qs_std_create_cert:
 
-|step| Run SoftIOC
+|step| Run the IOC
 -------------------------------
 
-|1| Login as softioc in a new shell
+|1| Sign in as ``softioc``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\³
@@ -581,13 +421,21 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
     docker exec -it --user softioc spva_std /bin/bash
 
 
-|2| Create Server Certificate
+|2| Request a server certificate
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- create a softioc server certificate
+- Name the certificate authority to trust, using the ``Issuer SKID`` your PVACMS printed:
 
-  - creates softioc server certificate
-  - at location specified by ``EPICS_PVAS_TLS_KEYCHAIN`` or ``${XDG_CONFIG_HOME}/pva/1.5/server.p12`` by default
+.. code-block:: shell
+
+    export EPICS_PVA_AUTH_ISSUER=658993891dbcede9968889aef6f9be530ff09b6b
+
+Without it, ``authnstd`` refuses the first request with ``No trusted issuer available``. The
+``--issuer`` option gives the same value on the command line. Later requests from the same keychain
+don't need it, because the keychain holds the certificate authority.
+
+- Request a server certificate. ``authnstd -u server`` writes the keychain that
+  ``EPICS_PVAS_TLS_KEYCHAIN`` names:
 
 .. code-block:: shell
 
@@ -598,34 +446,42 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
 
 .. code-block:: console
 
+    email this Certificate Request ID: 03ZF-50JW-2X3W-M3TN, to your SPVA administrator for approval
     Keychain file created   : /home/softioc/.config/pva/1.5/server.p12
-    Certificate identifier  : 46093d7c:13415272142438558829
+    Certificate identifier  : 65899389:6431389452155693188
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
+
+The ``Primary Root CA`` line names the certificate authority that the new keychain trusts.
+``authnstd`` keeps the new keychain only if the certificate authority that answers has the
+identifier you named.
 
 .. note::
 
-    Write down the certificate ID ``46093d7c:13415272142438558829`` (<issuer_id>:<serial_number>).
-    You will need this ID to carry out operations on this certificate including APPROVING it.
+    Send the request identifier, ``03ZF-50JW-2X3W-M3TN``, to your administrator, who checks it
+    before approving the certificate. Write down the certificate identifier,
+    ``65899389:6431389452155693188`` (``<issuer>:<serial number>``). You need it to check, approve
+    or revoke this certificate.
 
-|3| Verify that certificate is created pending approval
+|3| Check that the certificate is pending approval
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- get the current status of a certificate
+- Get the status of the certificate:
 
 .. code-block:: shell
 
-    pvxcert 46093d7c:13415272142438558829
+    pvxcert 65899389:6431389452155693188
 
 .. code-block:: console
 
     Certificate Status:
     ============================================
-    Certificate ID: 46093d7c:13415272142438558829
+    Certificate ID: 65899389:6431389452155693188
     Status        : PENDING_APPROVAL
-    Status Issued : 2025-03-08 12:31:11 UTC
-    Status Expires: 2025-03-08 13:01:11 UTC
+    Status Issued : 2026-12-14 17:04:17 UTC
+    Status Expires: 2026-12-14 17:34:17 UTC
     --------------------------------------------
 
-|4| Login as admin in a new shell
+|4| Sign in as ``admin``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\⁴
@@ -634,40 +490,76 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
 
     docker exec -it --user admin spva_std /bin/bash
 
-|5| Approve certificate
+|5| Check the request
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- List the certificates that wait for approval. The ``Request`` column shows each request
+  identifier without hyphens. Check that it matches the identifier that the requester sent you:
+
+.. code-block:: shell
+
+    pvxcert --list --pending
+
+.. code-block:: console
+
+    Certificate                    Type    Subject                              Status            Expires                  Issued                   Status changed           Renew by                 Request
+    65899389:06431389452155693188  SERVER  CN=IOC1,OU=FACET,O=KLI:LI01:10,C=US  PENDING_APPROVAL  2027-06-14 17:04:11 UTC  2026-12-14 17:04:11 UTC  2026-12-14 17:04:11 UTC  2027-06-14 17:04:11 UTC  03ZF50JW2X3WM3TN
+
+|6| Approve the certificate
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: shell
 
-    pvxcert --approve 46093d7c:13415272142438558829
+    pvxcert --approve 65899389:6431389452155693188
 
 .. code-block:: console
 
-    Approve ==> CERT:STATUS:46093d7c:13415272142438558829 ==> Completed Successfully
+    Approve ==> CERT:STATUS:65899389:6431389452155693188 ==> Completed Successfully
 
-|6| Check the certificate status has changed
+|7| Check that the status changed
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: shell
 
-    pvxcert 46093d7c:13415272142438558829
+    pvxcert 65899389:6431389452155693188
 
 .. code-block:: console
 
     Certificate Status:
     ============================================
-    Certificate ID: 46093d7c:13415272142438558829
+    Certificate ID: 65899389:6431389452155693188
     Status        : VALID
-    Status Issued : 2025-03-08 12:31:50 UTC
-    Status Expires: 2025-03-08 13:01:50 UTC
+    Status Issued : 2026-12-14 17:04:21 UTC
+    Status Expires: 2026-12-14 17:34:21 UTC
     --------------------------------------------
 
 
-|7| Run Secure PVAccess Service
+|8| Start the IOC
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\³
-- back in the server shell start the service
+- Back in the ``softioc`` shell, write an access control file for the IOC. The *Permissions*
+  section, later on this page, explains it:
+
+.. code-block:: shell
+
+    cat > ~/quickstart.acf <<EOF
+    AUTHORITY(AUTH_EPICS_ROOT, "EPICS Root Certificate Authority")
+
+    UAG(OPERATORS) {
+        "michael"
+    }
+
+    ASG(SPECIAL) {
+        RULE(1,WRITE,TRAPWRITE) {
+            UAG(OPERATORS)
+            METHOD("x509")
+            AUTHORITY(AUTH_EPICS_ROOT)
+        }
+    }
+    EOF
+
+- Start the IOC:
 
 .. code-block:: shell
 
@@ -677,26 +569,16 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
         -d ${PROJECT_HOME}/pvxs/test/testiocg.db \
         -d ${PROJECT_HOME}/pvxs/test/image.db \
         -G ${PROJECT_HOME}/pvxs/test/image.json \
-        -a ${PROJECT_HOME}/pvxs/test/testioc.tls.acf
+        -a ~/quickstart.acf
 
-.. code-block:: console
+The IOC starts and shows the ``epics>`` prompt. PVACMS already listens on ports 5075 and 5076 in
+this container, so the IOC warns ``Server unable to bind TCP port 5075`` and
+``Server unable to bind TLS port 5076`` and listens on other ports.
 
-    INFO: PVXS QSRV2 is loaded, permitted, and ENABLED.
-    2025-03-08T12:32:06.263544555 WARN pvxs.tcp.init Server unable to bind TCP port 5075, falling back to [::]:37961
-    2025-03-08T12:32:06.263601805 WARN pvxs.tcp.init Server unable to bind TLS port 5076, falling back to [::]:35093
-    Starting iocInit
-    ############################################################################
-    ## EPICS R7.0.8.2-DEV
-    ## Rev. R7.0.8.1-123-g48607a42586b1a316cd6
-    ## Rev. Date Git: 2024-11-29 17:08:28 +0000
-    ############################################################################
-    iocRun: All initialization complete
-    epics>
+|step| Secure PVAccess client
+------------------------------
 
-|step| SPVA Client
-----------------------
-
-|1| Login as client in a new shell
+|1| Sign in as ``client``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\⁵
@@ -705,13 +587,17 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
 
     docker exec -it --user client spva_std /bin/bash
 
-|2| Create Certificate
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+|2| Request a client certificate
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- create a client certificate
+- Name the same certificate authority:
 
-  - creates a client certificate
-  - at location specified by ``EPICS_PVA_TLS_KEYCHAIN`` or ``${XDG_CONFIG_HOME}/pva/1.5/client.p12`` by default
+.. code-block:: shell
+
+    export EPICS_PVA_AUTH_ISSUER=658993891dbcede9968889aef6f9be530ff09b6b
+
+- Request a client certificate. ``authnstd`` writes the keychain that ``EPICS_PVA_TLS_KEYCHAIN``
+  names:
 
 .. code-block:: shell
 
@@ -722,34 +608,31 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
 
 .. code-block:: console
 
+    email this Certificate Request ID: VMBD-D7P5-XPZT-2JBJ, to your SPVA administrator for approval
     Keychain file created   : /home/client/.config/pva/1.5/client.p12
-    Certificate identifier  : 46093d7c:5283204721404445451
+    Certificate identifier  : 65899389:13491579879831712310
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
-.. note::
-
-    Write down the certificate ID ``46093d7c:5283204721404445451`` (<issuer_id>:<serial_number>).
-    You will need this ID to carry out operations on this certificate including APPROVING it.
-
-|3| Approve certificate
+|3| Approve the certificate
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\⁴
-- in the admin shell again, approve the certificate
+- In the ``admin`` shell, approve the certificate:
 
 .. code-block:: shell
 
-    pvxcert --approve 46093d7c:5283204721404445451
+    pvxcert --approve 65899389:13491579879831712310
 
 .. code-block:: console
 
-    Approve ==> CERT:STATUS:46093d7c:5283204721404445451 ==> Completed Successfully
+    Approve ==> CERT:STATUS:65899389:13491579879831712310 ==> Completed Successfully
 
 
-|4| Run an SPVA client
-^^^^^^^^^^^^^^^^^^^^^^^^^^
+|4| Run a Secure PVAccess client
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - |terminal|\⁵
-- back to the client shell again to get a value
+- Back in the ``client`` shell, get a value:
 
 .. code-block:: shell
 
@@ -767,15 +650,15 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
             } record
             ...
             struct "epics:nt/NTScalar:1.0" {
-                double value = 0
+                double value = 2
                 struct "alarm_t" {
                     int32_t severity = 2
                     int32_t status = 1
                     string message = "LOLO"
                 } alarm
                 struct "time_t" {
-                    int64_t secondsPastEpoch = 1741433438
-                    int32_t nanoseconds = 665740043
+                    int64_t secondsPastEpoch = 1797267900
+                    int32_t nanoseconds = 178391000
                     int32_t userTag = 0
                 } timeStamp
                 struct {
@@ -809,7 +692,7 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
             } calc
         }
 
-- show that TLS is being used
+- Check that the connection uses TLS:
 
 .. code-block:: shell
 
@@ -820,15 +703,16 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
     Effective config
     EPICS_PVA_AUTO_ADDR_LIST=YES
     EPICS_PVA_BROADCAST_PORT=5076
-    EPICS_PVA_CONN_TMO=30
+    EPICS_PVA_CERT_PV_PREFIX=CERT
+    EPICS_PVA_CONN_TMO=30.000000
     EPICS_PVA_SERVER_PORT=5075
     EPICS_PVA_TLS_KEYCHAIN=/home/client/.config/pva/1.5/client.p12
     EPICS_PVA_TLS_OPTIONS=on_expiration=fallback-to-tcp
     EPICS_PVA_TLS_PORT=5076
-    XDG_CONFIG_HOME=/home/client/.config/pva/1.5
-    XDG_DATA_HOME=/home/client/.local/share/pva/1.5
-    # TLS x509:46093d7c:13415272142438558829:EPICS Root Certificate Authority/softioc@172.17.0.2:35093
-    test:enumExample from 172.17.0.2:35093
+    XDG_CONFIG_HOME=/home/client/.config
+    XDG_DATA_HOME=/home/client/.local/share
+    # TLS x509:65899389:6431389452155693188:EPICS Root Certificate Authority/IOC1@<address>:<port>
+    test:enumExample from <address>:<port>
     struct "epics:nt/NTEnum:1.0" {
         struct "enum_t" {
             int32_t index
@@ -851,62 +735,43 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
 
 .. note::
 
-  - ``TLS x509:46093d7c:13415272142438558829:EPICS Root Certificate Authority/softioc @ 172.17.0.2`` indicates that:
-
-    - The connection is ``TLS``,
-    - The Server end of the channel has been authenticated by the Root Certificate Authority ``EPICS Root Certificate Authority``
-    - The Server end of the channel's name has been authenticated as ``softioc`` and is connecting from host ``172.17.0.2``
+  The line that starts with ``# TLS`` shows that the connection uses TLS, that the server proved
+  its identity with the X.509 certificate ``65899389:6431389452155693188``, that the certificate
+  authority ``EPICS Root Certificate Authority`` vouches for that certificate, and that the common
+  name of the server's certificate is ``IOC1``. The server listens at ``<address>:<port>``.
 
 
 |step| Permissions
 ------------------------
 
-|1| Security Configuration
+|1| Security configuration
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- field ``test:spec`` is defined in ``testioc.db`` and protected by the ``SPECIAL`` security group
+- ``testioc.db`` puts ``test:spec`` in the ``SPECIAL`` access security group. The IOC loads it
+  with ``user=test``:
 
 .. code-block:: shell
-
-    ...
 
     record(ao, "$(user):spec") {
        field(ASG, "SPECIAL")
     }
 
+- In ``~/quickstart.acf``, the ``SPECIAL`` group lets a client write ``test:spec`` only if:
 
-- the ``SPECIAL`` security group protects ``test:spec`` in ``testioc.tls.acf``
+  - the common name of its certificate is ``michael``, a member of ``OPERATORS``,
+  - it authenticated with an X.509 certificate, method ``x509``, and
+  - ``EPICS Root Certificate Authority``, named ``AUTH_EPICS_ROOT`` in the file, issued its
+    certificate.
 
-  - it makes it writeable if, and only if
-
-    - user is "michael" and
-    - method is ``x509`` - client has been authenticated using an *X.509 certificate* and
-    - the certificate authority that signed the certificate was *EPICS Root Certificate Authority*
-
-.. code-block:: shell
-
-    AUTHORITY(AUTH_EPICS_ROOT, "EPICS Root Certificate Authority")
-
-    UAG(OPERATORS) {
-        "michael"
-    }
-
-    ASG(SPECIAL) {
-        RULE(1,WRITE,TRAPWRITE) {
-            UAG(OPERATORS)
-    		AUTHORITY(AUTH_EPICS_ROOT)
-    		METHOD("x509")
-        }
-    }
-
-|2| Security Enforcement
+|2| Security enforcement
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- show that we can GET the value with or without TLS
+- Read the value, with TLS and without it. An empty ``EPICS_PVA_TLS_KEYCHAIN`` gives the client no
+  keychain, so it connects without TLS:
 
 .. code-block:: shell
 
-    pvxget test:spec -r value
+    pvxget -r value test:spec
 
 .. code-block:: console
 
@@ -915,14 +780,15 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
 
 .. code-block:: shell
 
-    env EPICS_PVA_TLS_KEYCHAIN= pvxget test:spec -r value
+    env EPICS_PVA_TLS_KEYCHAIN= pvxget -r value test:spec
 
 .. code-block:: console
 
     test:spec
         value double = 0
 
-- show that we cannot set (``PUT``) the value with, or without TLS if we are not identified as "michael"
+- Try to write the value, with TLS and without it. The IOC refuses both, because neither
+  identifies the client as ``michael``:
 
 .. code-block:: shell
 
@@ -930,7 +796,7 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
 
 .. code-block:: console
 
-    Error N4pvxs6client11RemoteErrorE : Put not permitted
+    ERROR N4pvxs6client11RemoteErrorE : Put not permitted
 
 .. code-block:: shell
 
@@ -938,12 +804,14 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
 
 .. code-block:: console
 
-    Error N4pvxs6client11RemoteErrorE : Put not permitted
+    ERROR N4pvxs6client11RemoteErrorE : Put not permitted
 
-|3| Client Authorization
+|3| Client authorization
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- So we need to create a new certificate that will identify us as "michael"
+- Request a certificate that identifies you as ``michael``, in a keychain of its own. A new
+  keychain holds no certificate authority, so this request also uses the ``EPICS_PVA_AUTH_ISSUER``
+  that you set in this shell:
 
 .. code-block:: shell
 
@@ -952,33 +820,31 @@ Leave this PVACMS service running while running SoftIOC and SPVA client below.
 
 .. code-block:: console
 
+    email this Certificate Request ID: Z59B-6JKM-MT2T-9T3H, to your SPVA administrator for approval
     Keychain file created   : /home/client/.config/pva/1.5/michael.p12
-    Certificate identifier  : b271f07a:4803259031245539247
+    Certificate identifier  : 65899389:15210038122727789252
+    Primary Root CA         : CN=EPICS Root Certificate Authority, OU=EPICS Certificate Authority, O=certs.epics.org, C=US
 
 - |terminal|\⁴
-- and ask our administrator to approve it
+- In the ``admin`` shell, approve it:
 
 .. code-block:: shell
 
-    pvxcert --approve b271f07a:4803259031245539247
+    pvxcert --approve 65899389:15210038122727789252
 
 .. code-block:: console
 
-    Approve ==> CERT:STATUS:b271f07a:4803259031245539247 ==> Completed Successfully
+    Approve ==> CERT:STATUS:65899389:15210038122727789252 ==> Completed Successfully
 
 - |terminal|\⁵
-- show that we can set the value if
-
-  - we are identified as "michael"
-  - using an ``X.509`` certificate
-  - created by the *EPICS Root Certificate Authority*
+- Write the value as ``michael``, then read it back. ``pvxput`` prints nothing when it succeeds:
 
 .. code-block:: shell
 
     pvxput test:spec 10
-    pvxget test:spec -r value
+    pvxget -r value test:spec
 
- .. code-block:: console
+.. code-block:: console
 
-     test:spec
-         value double = 10
+    test:spec
+        value double = 10
